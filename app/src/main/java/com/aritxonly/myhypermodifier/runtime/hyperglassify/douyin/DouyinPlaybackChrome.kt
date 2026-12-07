@@ -20,16 +20,11 @@ import kotlin.math.hypot
  * Triggered by idle timer or pinch-out (mutually exclusive). Touch restores chrome.
  * Status-bar hiding stays on its own switch.
  *
- * Black-screen rule: never conceal a view that still contains the playing surface,
- * and never climb the ancestor chain past the feed page root.
+ * Black-screen rule: only the on-screen surface is kept, and any view that still
+ * contains a surface is left alone. Visibility is pinned; alpha is not.
  */
 internal object DouyinPlaybackChrome {
     private const val VISIBILITY_MASK = 0x0000000C
-    private const val PAGE_ROOT = "VideoViewHolderRootView"
-    private const val MONITOR = "MonitorScrollFrameLayout"
-    private const val CONTROLS = "PenetrateTouchRelativeLayout"
-    private const val BOTTOM_BAR = "MainBottomTabContainer"
-
     /** True while idle chrome must stay invisible. View.setFlags checks this before the map. */
     @JvmField
     var holdHidden: Boolean = false
@@ -63,12 +58,12 @@ internal object DouyinPlaybackChrome {
         return (flags and VISIBILITY_MASK.inv()) or View.INVISIBLE
     }
 
-    /** Feed buttons fade back in with setAlpha while their visibility flag is still VISIBLE. */
+    /**
+     * Do not force alpha to 0. A TextureView or SurfaceView whose parent alpha is 0
+     * composites as black, which is the intermittent black screen.
+     */
     @JvmStatic
-    fun pinnedAlpha(view: View, alpha: Float): Float {
-        if (!holdHidden || restoring || !isConcealed(view)) return alpha
-        return 0f
-    }
+    fun pinnedAlpha(view: View, alpha: Float): Float = alpha
 
     private fun isConcealed(view: View): Boolean = try {
         concealed.containsKey(view)
@@ -171,6 +166,8 @@ internal object DouyinPlaybackChrome {
         var suppressRevealUntilUp = false
         private var pinchTracking = false
         private var pinchStartSpan = 0f
+        private var pinchStartX = 0f
+        private var pinchStartY = 0f
         private var pinchTriggered = false
 
         fun start() {
@@ -192,36 +189,34 @@ internal object DouyinPlaybackChrome {
             val host = activity.get() ?: return false
             when (event.actionMasked) {
                 MotionEvent.ACTION_POINTER_DOWN -> {
-                    if (event.pointerCount == 2) {
+                    if (event.pointerCount >= 2) {
                         pinchTracking = true
                         pinchTriggered = false
                         pinchStartSpan = fingerSpan(event)
+                        pinchStartX = fingerMidX(event)
+                        pinchStartY = fingerMidY(event)
                         return true
                     }
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (!pinchTracking && event.pointerCount >= 2) {
+                        pinchTracking = true
+                        pinchStartSpan = fingerSpan(event)
+                        pinchStartX = fingerMidX(event)
+                        pinchStartY = fingerMidY(event)
+                    }
                     if (pinchTracking && event.pointerCount >= 2) {
-                        val span = fingerSpan(event)
-                        if (!pinchTriggered &&
-                            pinchStartSpan > 8f &&
-                            span / pinchStartSpan >= 1.12f
-                        ) {
-                            pinchTriggered = true
-                            suppressRevealUntilUp = true
-                            lastTouchAtMs = android.os.SystemClock.uptimeMillis()
-                            if (!chromeHidden) {
-                                chromeHidden = true
-                                onDockIdleHidden(host, true)
-                            } else {
-                                onDockIdleHidden(host, true)
-                            }
-                        }
+                        considerPinch(host, event)
                         return true
                     }
                 }
                 MotionEvent.ACTION_POINTER_UP -> {
-                    if (pinchTracking) {
-                        if (event.pointerCount <= 2) pinchTracking = false
+                    if (event.pointerCount >= 2 && pinchTracking) {
+                        // The lift event still carries both fingers. MOVE is sometimes coalesced away.
+                        considerPinch(host, event)
+                    }
+                    if (pinchTracking && event.pointerCount <= 2) {
+                        pinchTracking = false
                         return true
                     }
                 }
@@ -229,7 +224,6 @@ internal object DouyinPlaybackChrome {
                     val tracked = pinchTracking || pinchTriggered
                     pinchTracking = false
                     if (tracked) {
-                        // Keep suppress until the final UP so the lift does not restore chrome.
                         suppressRevealUntilUp = pinchTriggered
                         pinchTriggered = false
                         return true
@@ -242,14 +236,32 @@ internal object DouyinPlaybackChrome {
                     }
                 }
                 MotionEvent.ACTION_DOWN -> {
+                    // The pinch's own finger-up must not restore chrome, but the next tap must.
+                    suppressRevealUntilUp = false
                     if (chromeHidden) {
                         chromeHidden = false
-                        suppressRevealUntilUp = false
                         onDockIdleHidden(host, false)
                     }
                 }
             }
             return false
+        }
+
+        private fun considerPinch(host: Activity, event: MotionEvent) {
+            if (pinchTriggered) return
+            val span = fingerSpan(event)
+            val dragged = hypot(
+                (fingerMidX(event) - pinchStartX).toDouble(),
+                (fingerMidY(event) - pinchStartY).toDouble(),
+            )
+            val spread = pinchStartSpan > 1f && span - pinchStartSpan >= 28f
+            val slide = dragged >= 48.0
+            if (!spread && !slide) return
+            pinchTriggered = true
+            suppressRevealUntilUp = true
+            lastTouchAtMs = android.os.SystemClock.uptimeMillis()
+            chromeHidden = true
+            onDockIdleHidden(host, true)
         }
 
         override fun run() {
@@ -285,6 +297,12 @@ internal object DouyinPlaybackChrome {
         ).toFloat()
     }
 
+    private fun fingerMidX(event: MotionEvent): Float =
+        if (event.pointerCount < 2) event.x else (event.getX(0) + event.getX(1)) / 2f
+
+    private fun fingerMidY(event: MotionEvent): Float =
+        if (event.pointerCount < 2) event.y else (event.getY(0) + event.getY(1)) / 2f
+
     fun onDockIdleHidden(activity: Activity, hidden: Boolean) {
         val clean = hidden && chromeClearArmed()
         if (!clean) {
@@ -311,8 +329,8 @@ internal object DouyinPlaybackChrome {
             return
         }
         found.forEach { view ->
-            if (!hiddenDanmaku.containsKey(view)) hiddenDanmaku[view] = view.visibility
-            if (view.visibility != View.INVISIBLE) view.visibility = View.INVISIBLE
+            val root = view.rootView
+            if (!containsPlayingSurface(view, root.width, root.height)) conceal(view)
         }
     }
 
@@ -324,7 +342,7 @@ internal object DouyinPlaybackChrome {
             val screenW = decor.width
             val screenH = decor.height
             if (screenW <= 0 || screenH <= 0) return
-            val video = largestVideo(decor, screenW, screenH)
+            val video = onScreenVideo(decor, screenW, screenH)
             if (video == null) {
                 // No trusted surface this pass. Keep prior chrome state; never expand conceal blind.
                 releaseUnsafeConcealed(null)
@@ -337,28 +355,19 @@ internal object DouyinPlaybackChrome {
                 current = current.parent as? View
             }
             releaseUnsafeConcealed(keep)
-
-            val page = ancestorNamed(video, PAGE_ROOT)
-            val monitor = ancestorNamed(video, MONITOR) as? ViewGroup
-            if (monitor != null) {
-                // 40.7.0: video and PenetrateTouchRelativeLayout are siblings under the monitor.
-                for (index in 0 until monitor.childCount) {
-                    val child = monitor.getChildAt(index)
-                    if (child in keep || child.visibility == View.GONE) continue
-                    if (containsSurface(child)) continue
+            // Hide every sibling of the playing surface, from the player up to the decor.
+            // Skip any branch that still holds a surface so a neighbor page cannot black out this one.
+            var node: View? = video
+            while (node != null && node !== decor) {
+                val parent = node.parent as? ViewGroup ?: break
+                for (index in 0 until parent.childCount) {
+                    val child = parent.getChildAt(index)
+                    if (child === node || child.visibility == View.GONE) continue
+                    if (containsPlayingSurface(child, screenW, screenH)) continue
                     conceal(child)
                 }
-            } else if (page is ViewGroup) {
-                for (index in 0 until page.childCount) {
-                    val child = page.getChildAt(index)
-                    if (child in keep || child.visibility == View.GONE) continue
-                    if (containsSurface(child)) continue
-                    conceal(child)
-                }
+                node = parent
             }
-
-            // Bottom tab bar and other named chrome outside the page root.
-            walkChrome(decor, keep, 0)
         }
         reassert()
         ensureWatcher(decor)
@@ -368,7 +377,8 @@ internal object DouyinPlaybackChrome {
     private fun releaseUnsafeConcealed(keep: Set<View>?) {
         val snapshot = concealed.entries.toList()
         snapshot.forEach { (view, saved) ->
-            val unsafe = (keep != null && view in keep) || containsSurface(view)
+            val unsafe = (keep != null && view in keep) ||
+                containsPlayingSurface(view, view.rootView.width, view.rootView.height)
             if (!unsafe) return@forEach
             restoring = true
             try {
@@ -385,24 +395,20 @@ internal object DouyinPlaybackChrome {
     }
 
     private fun conceal(view: View) {
-        if (containsSurface(view)) return
+        if (containsPlayingSurface(view, view.rootView.width, view.rootView.height)) return
         if (!concealed.containsKey(view)) concealed[view] = Saved(view.visibility, view.alpha)
         holdHidden = true
         if (view.visibility != View.INVISIBLE) view.visibility = View.INVISIBLE
-        // Leaf chrome uses alpha pin against Douyin fades. Large containers stay visibility-only.
-        if (view !is ViewGroup && view.alpha != 0f) view.alpha = 0f
-        if (view is ViewGroup && view.childCount == 0 && view.alpha != 0f) view.alpha = 0f
     }
 
     private fun reassert() {
         concealed.entries.toList().forEach { (view, _) ->
             if (!view.isAttachedToWindow) return@forEach
-            if (containsSurface(view)) {
+            if (containsPlayingSurface(view, view.rootView.width, view.rootView.height)) {
                 releaseUnsafeConcealed(setOf(view))
                 return@forEach
             }
             if (view.visibility != View.INVISIBLE) view.visibility = View.INVISIBLE
-            if (view !is ViewGroup && view.alpha != 0f) view.alpha = 0f
         }
     }
 
@@ -447,17 +453,46 @@ internal object DouyinPlaybackChrome {
         }
     }
 
-    private fun largestVideo(root: View, screenW: Int, screenH: Int): View? {
+    /**
+     * The surface actually inside this window. Compare against the decor's screen rect:
+     * a fold half-screen is not at (0, 0), so `0..decor.width` drops the real video.
+     */
+    private fun onScreenVideo(decor: View, screenW: Int, screenH: Int): View? {
         val found = ArrayList<View>(4)
-        collectVideos(root, screenW, screenH, found)
-        return found.maxByOrNull { it.width.toLong() * it.height.toLong() }
+        collectVideos(decor, screenW, screenH, found)
+        if (found.isEmpty()) return null
+        val origin = IntArray(2)
+        decor.getLocationOnScreen(origin)
+        val left = origin[0]
+        val top = origin[1]
+        val right = left + decor.width
+        val bottom = top + decor.height
+        val midX = (left + right) / 2
+        val midY = (top + bottom) / 2
+        val location = IntArray(2)
+        return found
+            .filter { view ->
+                view.getLocationOnScreen(location)
+                val cx = location[0] + view.width / 2
+                val cy = location[1] + view.height / 2
+                view.isShown && view.alpha > 0.4f &&
+                    cx in left..right && cy in top..bottom
+            }
+            .minByOrNull { view ->
+                view.getLocationOnScreen(location)
+                val cx = location[0] + view.width / 2
+                val cy = location[1] + view.height / 2
+                val dx = cx - midX
+                val dy = cy - midY
+                dx * dx + dy * dy
+            }
     }
 
     private fun collectVideos(view: View, screenW: Int, screenH: Int, out: MutableList<View>) {
         if (view is TextureView || view is SurfaceView) {
             if (view.isAttachedToWindow &&
-                view.width > screenW * 0.35f &&
-                view.height > screenH * 0.45f
+                view.width > screenW * 0.30f &&
+                view.height > screenH * 0.40f
             ) {
                 out.add(view)
             }
@@ -470,45 +505,17 @@ internal object DouyinPlaybackChrome {
         }
     }
 
-    private fun containsSurface(view: View): Boolean {
-        if (view is TextureView || view is SurfaceView) return true
+    /** A tiny icon texture must not protect a whole chrome panel from being hidden. */
+    private fun containsPlayingSurface(view: View, screenW: Int, screenH: Int): Boolean {
+        if (screenW <= 0 || screenH <= 0) return false
+        if (view is TextureView || view is SurfaceView) {
+            return view.width > screenW * 0.30f && view.height > screenH * 0.40f
+        }
         if (view !is ViewGroup) return false
         for (index in 0 until view.childCount) {
-            if (containsSurface(view.getChildAt(index))) return true
+            if (containsPlayingSurface(view.getChildAt(index), screenW, screenH)) return true
         }
         return false
-    }
-
-    private fun ancestorNamed(view: View, simpleName: String): View? {
-        var current: View? = view
-        while (current != null) {
-            if (current.javaClass.simpleName == simpleName) return current
-            current = current.parent as? View
-        }
-        return null
-    }
-
-    private fun walkChrome(view: View, keep: Set<View>, depth: Int) {
-        if (depth > 18) return
-        if (view in keep || view.visibility == View.GONE) return
-        val name = view.javaClass.simpleName
-        val hide =
-            name == CONTROLS ||
-                name == BOTTOM_BAR ||
-                name == "DProSeekBar" ||
-                name == "CustomizedUISeekBar" ||
-                name == "LineProgressBar" ||
-                name.contains("Danmaku", ignoreCase = true) ||
-                name.contains("Barrage", ignoreCase = true)
-        if (hide && !containsSurface(view)) {
-            conceal(view)
-            return
-        }
-        if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                walkChrome(view.getChildAt(index), keep, depth + 1)
-            }
-        }
     }
 
     private fun restoreDanmaku() {
