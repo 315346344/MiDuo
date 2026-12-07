@@ -62,6 +62,9 @@ import java.io.File
 
 private enum class FoldPage(val title: String) {
     HOME("Mi Duo"),
+    DESKTOP("桌面"),
+    CAMERA("相机"),
+    WALLPAPER("壁纸"),
     ROTATION("旋转"),
     SPLIT("分屏"),
     ABOUT("关于"),
@@ -140,6 +143,9 @@ private fun FoldSettingsApp() {
                         updateStatus = updateStatus,
                         pendingApk = pendingApk,
                         onCheckUpdate = { runUpdateCheck(force = true) },
+                        onOpenDesktop = { pageName = FoldPage.DESKTOP.name },
+                        onOpenCamera = { pageName = FoldPage.CAMERA.name },
+                        onOpenWallpaper = { pageName = FoldPage.WALLPAPER.name },
                         onOpenRotation = { pageName = FoldPage.ROTATION.name },
                         onOpenSplit = { pageName = FoldPage.SPLIT.name },
                         onOpenAbout = { pageName = FoldPage.ABOUT.name },
@@ -149,6 +155,9 @@ private fun FoldSettingsApp() {
                             )
                         },
                     )
+                    FoldPage.DESKTOP -> DesktopSettingsPage()
+                    FoldPage.CAMERA -> CameraSettingsPage()
+                    FoldPage.WALLPAPER -> WallpaperSettingsPage()
                     FoldPage.ROTATION -> RotationSettingsPage()
                     FoldPage.SPLIT -> SplitSettingsPage()
                     FoldPage.ABOUT -> AboutPage(
@@ -209,6 +218,9 @@ private fun HomePage(
     updateStatus: GithubReleaseUpdater.Status,
     pendingApk: File?,
     onCheckUpdate: () -> Unit,
+    onOpenDesktop: () -> Unit,
+    onOpenCamera: () -> Unit,
+    onOpenWallpaper: () -> Unit,
     onOpenRotation: () -> Unit,
     onOpenSplit: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -218,8 +230,8 @@ private fun HomePage(
     Card {
         NavRow(
             title = "桌面",
-            subtitle = "玻璃图标（后续接入）",
-            onClick = { /* placeholder until fold glass pages are restored */ },
+            subtitle = "柔光玻璃图标 / MAML / 小组件",
+            onClick = onOpenDesktop,
         )
         HorizontalDivider()
         NavRow(
@@ -230,14 +242,14 @@ private fun HomePage(
         HorizontalDivider()
         NavRow(
             title = "相机",
-            subtitle = "外屏视频（后续接入）",
-            onClick = { },
+            subtitle = "外屏视频替换取景",
+            onClick = onOpenCamera,
         )
         HorizontalDivider()
         NavRow(
             title = "壁纸",
-            subtitle = "壁纸对齐（后续接入）",
-            onClick = { },
+            subtitle = "图片壁纸右对齐",
+            onClick = onOpenWallpaper,
         )
         HorizontalDivider()
         NavRow(

@@ -6,7 +6,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /** Serializes writes and drops superseded queued snapshots, while preserving the trailing write. */
-internal class SettingsSyncQueue(
+class SettingsSyncQueue(
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "MyHyperModifier-preferences-sync").apply { isDaemon = true }
     },
