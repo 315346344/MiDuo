@@ -25,8 +25,8 @@
 #      VerifyError: Verifier rejected class up0 (FlowKt__ReduceKt):
 #      [0x35] unexpected non-throwable class Reference: a
 # 同一个坑还会以 ClassCastException / NoSuchMethodError / 静默走错分支的形式出现。
-# 把混淆类集中到 duo18.plan.o 之后，宿主不可能存在同名类，冲突彻底消失。
--repackageclasses 'duo18.plan.o'
+# 把混淆类集中到 com.insis.miduo.fold18.o 之后，宿主不可能存在同名类，冲突彻底消失。
+-repackageclasses 'com.insis.miduo.fold18.o'
 -allowaccessmodification
 
 -adaptresourcefilecontents META-INF/xposed/java_init.list

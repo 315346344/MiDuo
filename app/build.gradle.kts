@@ -9,11 +9,11 @@ android {
 
     defaultConfig {
         // 与旧模块（dev.hg.glass / com.aritxonly.softglassnav）都不同，可并存安装。
-        applicationId = "duo18.plan"
+        applicationId = "com.insis.miduo.fold18"
         minSdk = 33
         targetSdk = 35
-        versionCode = 28
-        versionName = "1.1.5"
+        versionCode = 1
+        versionName = "0.1.0-miduo"
 
         ndk {
             // The module only hooks ARM64 hosts; shipping x86/x86_64/armeabi-v7a copies of the

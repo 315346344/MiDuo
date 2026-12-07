@@ -1,10 +1,10 @@
 <div align="center">
 
-# 18duo 补全计划
+# Mi Duo
 
 **一个 LSPosed 模块：把系统界面和常用 App 的底部导航，换成浮在内容之上的柔光玻璃胶囊。**
 
-[![Build APK](https://github.com/OWNER/REPO/actions/workflows/build.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/build.yml)
+![Local / unpublished](https://img.shields.io/badge/remote-local%20%2F%20unpublished-lightgrey)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/Android-13%2B%20%7C%20arm64--v8a-green)
 ![LSPosed](https://img.shields.io/badge/LSPosed-API%20102-orange)
@@ -23,7 +23,7 @@
    原生底栏被画成透明，页面内容铺到屏幕最底部，一枚玻璃胶囊浮在内容之上；支持背景采样、
    下滑 / 闲置自动收起、触摸穿透，以及 SystemUI 的手势提示线。
 
-包名 `duo18.plan`，与旧模块 `dev.hg.glass`、`com.aritxonly.softglassnav` 相互独立，可并存安装。
+包名 / applicationId `com.insis.miduo.fold18`，与旧模块 `dev.hg.glass`、`com.aritxonly.softglassnav`、`duo18.plan` 相互独立，可并存安装。
 设置界面以 HyperGlassFOLD 为主体，柔光底栏是其中一个子页。
 
 > **本项目是二次整合与适配**，不是上游项目的官方版本。适配依赖应用内部类名 / 资源名，
@@ -63,7 +63,7 @@ Miuix 风格：大标题 + 分组圆角卡片 + 行内开关，底部一条液�
 
 ## 安装与启用
 
-1. 从 [Releases](https://github.com/OWNER/REPO/releases) 下载 APK 并安装。
+1. 从本地构建产物安装 APK（仓库尚未发布远程 Releases）。
 2. 在 LSPosed 里启用模块，确认作用域勾了你要用的应用（`scope.list` 已内置，首次仍建议手动核对）。
 3. **重启目标应用**（或重启手机）。
 4. 从 LSPosed 的模块齿轮，或控制中心「18duo 设置」磁贴进入设置；桌面图标可在「桌面」页里显隐。
@@ -92,7 +92,7 @@ Tag（`v*`）会触发 GitHub Actions 自动构建并把 APK 附到 Release。
 
 ## 当前状态
 
-版本 **1.1.5**（versionCode 28）。发布前请留意这几项：
+版本 **0.1.0-miduo**（versionCode 1）。发布前请留意这几项：
 
 - 抖音的「5 秒无触摸自动隐藏、触摸即显示」**已通过编译，尚未在真机上验证**。
 - 微博还有两个**尚未修复**的问题：胶囊后方残留一条浅灰色细条；胶囊左右两侧的区域点不到页面内容，

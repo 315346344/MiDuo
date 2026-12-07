@@ -101,7 +101,7 @@ static int apk_path(char *out, size_t cap) {
     if (sscanf(line, "%lx-%lx %7s %lx %*s %*s %1599[^\n]", &lo, &hi, perm, &off, path) != 5) continue;
     char *apk = strstr(path, ".apk");
     if (!apk) continue;
-    if (!strstr(path, "duo18.plan") && !strstr(path, "HyperGlass")) continue;
+    if (!strstr(path, "com.insis.miduo.fold18") && !strstr(path, "HyperGlass")) continue;
     size_t len = (size_t)(apk - path) + 4;
     if (len >= cap) continue;
     memcpy(out, path, len);
