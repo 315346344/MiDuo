@@ -39,17 +39,24 @@ import com.aritxonly.myhypermodifier.fold18.FoldPrefsSnapshot
 import kotlin.math.roundToInt
 
 /**
- * Minimal「旋转」settings: global mode, hint duration, exempt packages.
- * Per-app overrides are Task 7 — only a short note here.
+ * 「旋转」settings: global mode, hint duration, exempt packages, per-app overrides.
+ * Effective mode order: exempt → per-app → global ([com.aritxonly.myhypermodifier.fold18.rotation.ModeResolver]).
  */
 @Composable
 fun RotationSettingsPage() {
     val context = LocalContext.current
     var snapshot by remember { mutableStateOf(FoldPrefsBridge.load(context)) }
     var draftPackage by remember { mutableStateOf("") }
+    var draftOverridePackage by remember { mutableStateOf("") }
+    var draftOverrideMode by remember { mutableStateOf(FoldPrefs.MODE_SEMI) }
 
     fun commit(next: FoldPrefsSnapshot) {
         snapshot = next
+    }
+
+    fun persistPerApp(modes: Map<String, String>) {
+        FoldPrefsBridge.writePerAppModes(context, modes)
+        commit(snapshot.copy(perAppModes = modes))
     }
 
     SectionLabel("全局模式")
@@ -193,7 +200,142 @@ fun RotationSettingsPage() {
         }
     }
 
-    Hint("按应用覆盖见后续")
+    SectionLabel("按应用覆盖模式")
+    Hint("优先于全局模式；若包名也在「不干预」名单中，则以不干预为准。")
+    Card {
+        val overrides = snapshot.perAppModes.entries.sortedBy { it.key }
+        if (overrides.isEmpty()) {
+            Text(
+                text = "暂无覆盖：未列出的应用使用全局模式。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+        } else {
+            overrides.forEachIndexed { index, (pkg, mode) ->
+                if (index > 0) HorizontalDivider()
+                Column(Modifier.padding(vertical = 10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = pkg,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = {
+                                persistPerApp(snapshot.perAppModes - pkg)
+                            },
+                        ) {
+                            Text("删除")
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    ModeChipRow(
+                        selected = FoldPrefs.normalizeMode(mode),
+                        onSelect = { nextMode ->
+                            persistPerApp(snapshot.perAppModes + (pkg to nextMode))
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    Card {
+        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = draftOverridePackage,
+                onValueChange = { draftOverridePackage = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("包名") },
+                placeholder = { Text("例如 com.android.chrome") },
+            )
+            ModeChipRow(
+                selected = draftOverrideMode,
+                onSelect = { draftOverrideMode = it },
+            )
+            TextButton(
+                onClick = {
+                    val pkg = draftOverridePackage.trim()
+                    if (pkg.isEmpty()) return@TextButton
+                    val mode = FoldPrefs.normalizeMode(draftOverrideMode)
+                    persistPerApp(snapshot.perAppModes + (pkg to mode))
+                    draftOverridePackage = ""
+                    draftOverrideMode = FoldPrefs.MODE_SEMI
+                },
+            ) {
+                Text("添加覆盖")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeChipRow(
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ModeChip(
+            label = "半自动",
+            selected = selected == FoldPrefs.MODE_SEMI,
+            onClick = { onSelect(FoldPrefs.MODE_SEMI) },
+            modifier = Modifier.weight(1f),
+        )
+        ModeChip(
+            label = "自动开",
+            selected = selected == FoldPrefs.MODE_AUTO_ON,
+            onClick = { onSelect(FoldPrefs.MODE_AUTO_ON) },
+            modifier = Modifier.weight(1f),
+        )
+        ModeChip(
+            label = "自动关",
+            selected = selected == FoldPrefs.MODE_AUTO_OFF,
+            onClick = { onSelect(FoldPrefs.MODE_AUTO_OFF) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun ModeChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val fg = if (selected) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = fg,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+        )
+    }
 }
 
 @Composable

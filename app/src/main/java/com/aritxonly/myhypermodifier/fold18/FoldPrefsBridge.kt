@@ -44,6 +44,12 @@ object FoldPrefsBridge {
     }
 
     @JvmStatic
+    fun writePerAppModes(context: Context, modes: Map<String, String>) {
+        FoldPrefs.writePerAppModes(preferences(context), modes)
+        ModifierSettingsStore.pushToRemote(context)
+    }
+
+    @JvmStatic
     fun restoreDefaultRotationExempt(context: Context) {
         writeRotationExempt(context, DefaultGamePackages.LIST)
     }
