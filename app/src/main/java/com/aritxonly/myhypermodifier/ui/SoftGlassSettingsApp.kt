@@ -229,7 +229,7 @@ private fun HomePage(
         Card {
             NavigationRow(
                 title = "返回主界面",
-                subtitle = "底栏 · 旋转",
+                subtitle = "播放页 · 旋转",
                 active = false,
                 inScope = true,
                 onClick = { (context as? android.app.Activity)?.finish() },
@@ -301,34 +301,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
             onCheckedChange = { onUpdate(settings.copy(douyinHideStatusBarEnabled = it)) },
         )
     }
-    Card {
-        Column(Modifier.padding(vertical = 4.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("横向底栏大小", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "${(settings.douyinDockWidthFraction * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            Slider(
-                value = settings.douyinDockWidthFraction,
-                onValueChange = {
-                    onUpdate(settings.copy(douyinDockWidthFraction = it.coerceIn(0.7f, 1.3f)))
-                },
-                valueRange = 0.7f..1.3f,
-            )
-            Text(
-                text = "100% 是现在的默认宽度。调小变窄，调大变宽。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-    Hint("改完后重启抖音。三秒无触摸会收起视频以外的界面，再触摸恢复。侧边底栏还没有对应的外屏胶囊，所以没有尺寸滑条。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
+    Hint("改完后重启抖音。三秒无触摸会收起视频以外的界面，再触摸恢复。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
 }
 
 @Composable

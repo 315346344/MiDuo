@@ -171,31 +171,18 @@ internal object DouyinFloatingNavigation {
 
     @JvmStatic fun prepare(activity: Activity) {
         ModuleSettings.markLoaded(activity)
-        if (activities.none { it.activity.get() === activity }) activities.add(ActivityState(activity))
-        delegate.prepare(activity)
+        DouyinPlaybackChrome.attach(activity)
     }
     @JvmStatic fun attach(activity: Activity) {
         prepare(activity)
-        delegate.attach(activity)
-        delegate.setForeground(activity, true)
     }
     @JvmStatic fun focus(activity: Activity, focused: Boolean) {
-        if (focused) attach(activity)
-        delegate.refresh(activity)
-        if (focused) activities.firstOrNull { it.activity.get() === activity }?.refreshImmersion()
+        if (focused) DouyinPlaybackChrome.attach(activity) else DouyinPlaybackChrome.pause(activity)
     }
-    @JvmStatic fun pause(activity: Activity) = delegate.setForeground(activity, false)
+    @JvmStatic fun pause(activity: Activity) = DouyinPlaybackChrome.pause(activity)
     @JvmStatic fun dispose(activity: Activity) {
         chatViews.remove(activity)
-        // Restore chrome while its weak state is still registered.
-        delegate.dispose(activity)
-        activities.removeAll { state ->
-            if (state.activity.get() === activity) {
-                state.disposeClearance()
-                activity.window.decorView.removeCallbacks(state)
-                true
-            } else state.activity.get() == null
-        }
+        DouyinPlaybackChrome.dispose(activity)
     }
     @JvmStatic fun onChatViewCreated(activity: Activity, view: View) {
         val views = chatViews.getOrPut(activity) { ArrayList(1) }
@@ -249,7 +236,7 @@ internal object DouyinFloatingNavigation {
         if (view.isAttachedToWindow) attachment.onViewAttachedToWindow(view)
     }
 
-    @JvmStatic fun onTouchEvent(activity: Activity, event: MotionEvent) = delegate.onTouchEvent(activity, event)
+    @JvmStatic fun onTouchEvent(activity: Activity, event: MotionEvent) = DouyinPlaybackChrome.onTouch(activity)
     @JvmStatic fun blocksNativeInput(tab: View): Boolean {
         var view: View? = tab
         while (view != null) {
@@ -311,8 +298,8 @@ internal object DouyinFloatingNavigation {
 
         init {
             DouyinFeedExpansion.registerExisting(activity)
-            setImmersive(enabled)
-            DouyinFeedExpansion.setEnabled(activity, enabled)
+            setImmersive(false)
+            DouyinFeedExpansion.setEnabled(activity, false)
         }
 
         fun addFeedPage(page: View) = feedClearance.addPage(page)
@@ -405,16 +392,9 @@ internal object DouyinFloatingNavigation {
         override fun run() {
             val host = activity.get() ?: return
             if (host.isDestroyed || host.isFinishing) return
-            val enabled = DouyinTargetPolicy.enabled()
-            setImmersive(enabled)
-            DouyinPlaybackChrome.applyStatusBar(host, enabled && ModuleSettings.douyinHideStatusBar)
-            DouyinFeedExpansion.setEnabled(host, enabled)
-            if (!DouyinTargetPolicy.enabled()) {
-                delegate.dispose(host)
-            } else if (host.hasWindowFocus()) {
-                delegate.attach(host)
-                delegate.refresh(host)
-            }
+            setImmersive(false)
+            DouyinFeedExpansion.setEnabled(host, false)
+            delegate.dispose(host)
         }
     }
 }

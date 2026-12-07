@@ -64,6 +64,8 @@ final class DouyinHooks {
                 if (CREATED.contains(activity)) DouyinFloatingNavigation.focus(activity, (boolean) chain.getArg(0));
                 return result;
             });
+            try { installChromePin(module); }
+            catch (Throwable error) { module.log(Log.WARN, "MyHyperModifier", "Douyin chrome pin unavailable", error); }
             // Optional media/immersion adapters must never prevent the core dock lifecycle.
             try { DouyinWindowGuard.install(module); }
             catch (Throwable error) { module.log(Log.WARN, "MyHyperModifier", "Douyin window guard unavailable", error); }
@@ -160,6 +162,29 @@ final class DouyinHooks {
     // Keep app-owned obfuscated types out of Lint's Java source type parser.
     private static Method nativeTouchMethod(Class<?> bar) throws NoSuchMethodException {
         return bar.getDeclaredMethod("dispatchTouchEvent", MotionEvent.class);
+    }
+
+    /** Douyin sets controls VISIBLE again after our pass. Pin the flag write itself. */
+    private static void installChromePin(XposedModule module) throws NoSuchMethodException {
+        Method setFlags = View.class.getDeclaredMethod("setFlags", int.class, int.class);
+        module.hook(setFlags).setId("douyin-chrome-visibility")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
+                    if (!DouyinPlaybackChrome.holdHidden) return chain.proceed();
+                    int flags = (int) chain.getArg(0);
+                    int mask = (int) chain.getArg(1);
+                    int pinned = DouyinPlaybackChrome.pinnedFlags((View) chain.getThisObject(), flags, mask);
+                    if (pinned == flags) return chain.proceed();
+                    return chain.proceed(new Object[] {pinned, mask});
+                });
+        Method setAlpha = View.class.getMethod("setAlpha", float.class);
+        module.hook(setAlpha).setId("douyin-chrome-alpha")
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
+                    if (!DouyinPlaybackChrome.holdHidden) return chain.proceed();
+                    float alpha = (float) chain.getArg(0);
+                    float pinned = DouyinPlaybackChrome.pinnedAlpha((View) chain.getThisObject(), alpha);
+                    if (pinned == alpha) return chain.proceed();
+                    return chain.proceed(new Object[] {pinned});
+                });
     }
 
     private static void hook(XposedModule module, Method method, String id, XposedInterface.Hooker hooker) {

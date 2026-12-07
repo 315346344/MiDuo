@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -58,6 +59,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -243,13 +246,17 @@ private fun RightRail(
                         modifier = Modifier.size(16.dp),
                     )
                 }
-                Spacer(Modifier.height(1.dp))
                 Text(
                     text = item.railLabel,
-                    fontSize = 8.sp,
-                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-                    color = if (active) activeBg else idleFg,
-                    textAlign = TextAlign.Center,
+                    modifier = Modifier.offset(y = (-2).dp),
+                    style = TextStyle(
+                        fontSize = 8.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                        color = if (active) activeBg else idleFg,
+                        textAlign = TextAlign.Center,
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
                     maxLines = 1,
                 )
             }
@@ -444,7 +451,7 @@ private fun AboutPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "面向小米 18 Fold：抖音柔光底栏 + 半自动旋转。",
+                "面向小米 18 Fold：抖音播放页适配 + 半自动旋转。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -473,7 +480,7 @@ private fun AboutPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "旋转仅在门控通过后于 SystemUI 安装；抖音底栏不受此门控禁用。",
+                "旋转仅在门控通过后于 SystemUI 安装；抖音播放页适配不受此门控禁用。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
