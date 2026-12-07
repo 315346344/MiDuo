@@ -236,7 +236,8 @@ internal object DouyinFloatingNavigation {
         if (view.isAttachedToWindow) attachment.onViewAttachedToWindow(view)
     }
 
-    @JvmStatic fun onTouchEvent(activity: Activity, event: MotionEvent) = DouyinPlaybackChrome.onTouch(activity)
+    @JvmStatic fun onTouchEvent(activity: Activity, event: MotionEvent) =
+        DouyinPlaybackChrome.onTouch(activity, event)
     @JvmStatic fun blocksNativeInput(tab: View): Boolean {
         var view: View? = tab
         while (view != null) {

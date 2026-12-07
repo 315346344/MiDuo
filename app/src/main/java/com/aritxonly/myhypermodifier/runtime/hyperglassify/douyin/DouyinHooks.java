@@ -53,9 +53,13 @@ final class DouyinHooks {
                 return chain.proceed();
             });
             hook(module, main.getDeclaredMethod("dispatchTouchEvent", MotionEvent.class), "touch", chain -> {
-                Object result = chain.proceed();
                 Activity activity = (Activity) chain.getThisObject();
-                if (CREATED.contains(activity)) DouyinFloatingNavigation.onTouchEvent(activity, (MotionEvent) chain.getArg(0));
+                MotionEvent event = (MotionEvent) chain.getArg(0);
+                if (CREATED.contains(activity) && DouyinPlaybackChrome.consumeTouch(activity, event)) {
+                    return true;
+                }
+                Object result = chain.proceed();
+                if (CREATED.contains(activity)) DouyinFloatingNavigation.onTouchEvent(activity, event);
                 return result;
             });
             hook(module, main.getDeclaredMethod("onWindowFocusChanged", boolean.class), "focus", chain -> {

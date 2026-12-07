@@ -274,16 +274,37 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
     Card {
         SwitchRow(
             title = "三秒自动隐藏",
-            subtitle = "3 秒没有触摸后只保留视频，其它界面组件收起，再触摸恢复",
+            subtitle = "3 秒没有触摸后只保留视频，其它界面组件收起，再触摸恢复。与双指外滑清屏不能同时开",
             checked = settings.douyinIdleAutoHideEnabled,
-            onCheckedChange = { onUpdate(settings.copy(douyinIdleAutoHideEnabled = it)) },
+            onCheckedChange = { enabled ->
+                onUpdate(
+                    settings.copy(
+                        douyinIdleAutoHideEnabled = enabled,
+                        douyinPinchClearEnabled = if (enabled) false else settings.douyinPinchClearEnabled,
+                    ),
+                )
+            },
         )
         HorizontalDivider()
         SwitchRow(
-            title = "自动隐藏时收起弹幕",
-            subtitle = "只在三秒自动隐藏打开时生效",
+            title = "双指外滑清屏",
+            subtitle = "双指外滑时用清屏逻辑收起控件，并接管抖音原双指放大。与三秒自动隐藏不能同时开",
+            checked = settings.douyinPinchClearEnabled,
+            onCheckedChange = { enabled ->
+                onUpdate(
+                    settings.copy(
+                        douyinPinchClearEnabled = enabled,
+                        douyinIdleAutoHideEnabled = if (enabled) false else settings.douyinIdleAutoHideEnabled,
+                    ),
+                )
+            },
+        )
+        HorizontalDivider()
+        SwitchRow(
+            title = "清屏时收起弹幕",
+            subtitle = "三秒自动隐藏或双指外滑清屏打开时生效",
             checked = settings.douyinCollapseDanmakuEnabled,
-            enabled = settings.douyinIdleAutoHideEnabled,
+            enabled = settings.douyinIdleAutoHideEnabled || settings.douyinPinchClearEnabled,
             onCheckedChange = { onUpdate(settings.copy(douyinCollapseDanmakuEnabled = it)) },
         )
         HorizontalDivider()
@@ -301,7 +322,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
             onCheckedChange = { onUpdate(settings.copy(douyinHideStatusBarEnabled = it)) },
         )
     }
-    Hint("改完后重启抖音。三秒无触摸会收起视频以外的界面，再触摸恢复。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
+    Hint("改完后重启抖音。三秒自动隐藏与双指外滑清屏互斥。清屏后触摸恢复。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
 }
 
 @Composable
