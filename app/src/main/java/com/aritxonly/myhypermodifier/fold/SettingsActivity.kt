@@ -3,6 +3,7 @@ package com.aritxonly.myhypermodifier.fold
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.aritxonly.myhypermodifier.SettingsActivity as DockDetailSettingsActivity
+import com.aritxonly.myhypermodifier.fold18.DeviceGate
 
 private enum class FoldPage(val title: String) {
     HOME("Mi Duo"),
@@ -230,16 +232,76 @@ private fun HomePage(
 
 @Composable
 private fun AboutPage() {
+    val context = LocalContext.current
+    val packageInfo = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0)
+    }.getOrNull()
+    val versionName = packageInfo?.versionName ?: "—"
+    val versionCode = packageInfo?.longVersionCode?.toString() ?: "—"
+    val gatePass = DeviceGate.isXiaomi18Fold()
+    val gateLabel = if (gatePass) "通过（小米 18 Fold）" else "未通过（非 18 Fold）"
+    val modelHint = listOfNotNull(
+        Build.MODEL?.takeIf { it.isNotBlank() }?.let { "MODEL=$it" },
+        Build.DEVICE?.takeIf { it.isNotBlank() }?.let { "DEVICE=$it" },
+        Build.PRODUCT?.takeIf { it.isNotBlank() }?.let { "PRODUCT=$it" },
+    ).joinToString(" · ").ifBlank { "—" }
+
+    SectionLabel("版本")
     Card {
         Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Mi Duo", style = MaterialTheme.typography.titleMedium)
             Text(
-                "面向小米 18 Fold 的 LSPosed 模块：柔光玻璃底栏 + 半自动旋转 + 轻折分屏。",
+                "versionName $versionName  ·  versionCode $versionCode",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "旋转 / 分屏偏好写入 modifier_settings（rotation.* / split.*），并镜像到 LSPosed remote prefs。",
+                "applicationId com.insis.miduo.fold18",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "面向小米 18 Fold：柔光玻璃底栏 + 半自动旋转 + 轻折分屏。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    SectionLabel("设备门控")
+    Card {
+        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "isXiaomi18Fold：$gateLabel",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                modelHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "旋转 / 分屏仅在门控通过后于 SystemUI 安装；玻璃底栏不受此门控禁用。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+
+    SectionLabel("致谢与许可")
+    Card {
+        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "MIDUO（GPL-3.0）· HyperPlus（AGPL-3.0，旋转/分屏移植）· HyperModifier（GPL-3.0）· Deadliner（MIT）",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                "合并工程按 AGPL-3.0 分发；详情见仓库 LICENSE 与 THIRD_PARTY_NOTICES.md。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "勿与独立 HyperPlus / SoftGlassNav / HyperGlassFOLD 在同一作用域同时启用。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

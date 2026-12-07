@@ -1,7 +1,17 @@
 # 更新日志
 
-版本历史从 1.1.0（界面重构）开始留档；更早的 1.0.x 为内部集成构建，未单独发布记录。
 版本号对应 `app/build.gradle.kts` 里的 `versionName` / `versionCode`。
+
+Mi Duo 从 **0.1.0-miduo** 起作为独立产品线记录。以下 1.1.x 条目保留自 MIDUO 模板上游历史，便于对照玻璃底栏演进。
+
+## 0.1.0-miduo (1)
+
+- 产品改名 **Mi Duo**，`applicationId` `com.insis.miduo.fold18`；整体许可改为 **AGPL-3.0**（合并 HyperPlus 后合规）。
+- 保留 MIDUO / HyperModifier / Deadliner 柔光玻璃底栏与相关能力；设置主页整合「底栏 / 旋转 / 分屏 / 关于」。
+- 移植 HyperPlus：**半自动旋转**（无人脸）、**轻折分屏**；仅小米 18 Fold（`DeviceGate.isXiaomi18Fold`）在 SystemUI 安装 hook。
+- 旋转 / 分屏设置：全局模式、提示秒数、不干预名单、按 App 覆盖；分屏阈值、左右位置、不分屏名单；偏好经 `modifier_settings` + LSPosed remote prefs。
+- 文档：README 冲突警告（勿与独立 HyperPlus / SoftGlassNav / HyperGlassFOLD 同作用域双开）、关于页版本/门控/致谢、`THIRD_PARTY_NOTICES` 更新。
+- **已知发版阻塞：** `jni/shim.c` 针串已改为新包名，但若未用 NDK 重编，预置 `libhgshim.so` 仍可能含旧 `duo18.plan`，桌面玻璃可能静默失效。
 
 ## 1.1.5 (28)
 

@@ -25,9 +25,9 @@ Windows 下把编译器路径里的 `linux-x86_64` 换成 `windows-x86_64`，可
 
 ## 改包名时必做
 
-`shim.c` 里用 `strstr(path, "duo18.plan")` 在 `/proc/self/maps` 中定位模块 APK。
+`shim.c` 里用 `strstr(path, "com.insis.miduo.fold18")`（并保留 `HyperGlass` 兼容）在 `/proc/self/maps` 中定位模块 APK。
 改 `applicationId` 后必须同步修改这个字符串并**重新编译 `.so`**——
-只改 Java 侧不会报错，但桌面玻璃会静默失效。详见 [TEMPLATE.md](../TEMPLATE.md)。
+只改 Java / C 源码不会更新已检入的 `libhgshim.so`；若 `.so` 仍含旧针串 `duo18.plan`，桌面玻璃会静默失效。详见 [TEMPLATE.md](../TEMPLATE.md)。
 
 ## 另一个二进制
 
