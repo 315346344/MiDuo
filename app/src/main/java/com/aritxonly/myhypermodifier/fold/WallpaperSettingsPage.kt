@@ -1,5 +1,7 @@
 package com.aritxonly.myhypermodifier.fold
 
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -15,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -23,13 +27,55 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.aritxonly.myhypermodifier.fold.subscreen.ConfigPrefsBridge
 import com.aritxonly.myhypermodifier.fold.subscreen.WallpaperConfig
+import com.aritxonly.myhypermodifier.fold.subscreen.WallpaperCrop
 
 @Composable
 fun WallpaperSettingsPage() {
     val context = LocalContext.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var snapshot by remember {
         mutableStateOf(WallpaperConfig.ensureOuterSize(context))
+    }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var progress by remember { mutableFloatStateOf(0f) }
+
+    fun runCropJob(restore: Boolean) {
+        if (busy) return
+        busy = true
+        status = if (restore) "正在恢复…" else "正在裁剪…"
+        progress = 0f
+        val prefs = WallpaperConfig.preferences(context)
+        Thread {
+            val callback = object : WallpaperCrop.Callback {
+                override fun onStatus(message: String) {
+                    mainHandler.post { status = message }
+                }
+
+                override fun onProgress(percent: Int) {
+                    mainHandler.post {
+                        progress = (percent.coerceIn(0, 100)) / 100f
+                    }
+                }
+
+                override fun onFinished(success: Boolean, message: String) {
+                    mainHandler.post {
+                        busy = false
+                        status = message
+                        progress = if (success) 1f else progress
+                        snapshot = WallpaperConfig.load(context)
+                        ConfigPrefsBridge.pushToRemote(context)
+                    }
+                }
+            }
+            if (restore) {
+                WallpaperCrop.restoreOriginal(prefs, callback)
+            } else {
+                WallpaperCrop.cropAndApply(context, prefs, callback)
+            }
+        }.start()
     }
 
     SectionLabel("外屏壁纸")
@@ -71,12 +117,96 @@ fun WallpaperSettingsPage() {
                 if (probed[0] > 0 && probed[1] > 0) {
                     WallpaperConfig.setOuterSize(context, probed[0], probed[1])
                     snapshot = snapshot.copy(outerW = probed[0], outerH = probed[1])
+                    status = "已探测 ${probed[0]}x${probed[1]}"
+                } else {
+                    status = "探测失败"
                 }
             },
+            enabled = !busy,
         ) {
             Text("重新探测外屏尺寸")
         }
         Spacer(Modifier.height(4.dp))
+    }
+
+    SectionLabel("一键裁剪（视频 / 图片）")
+    Card {
+        Text(
+            text = if (status.isBlank()) "就绪" else status,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
+        )
+        if (busy || progress > 0f) {
+            LinearProgressIndicator(
+                progress = { if (busy) progress else progress.coerceAtLeast(0.02f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+            )
+        }
+
+        Text(
+            text = "裁剪范围",
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Text(
+            text = "只裁锁屏时桌面那份保持原样，反之亦然；恢复也按这里的选择来",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            WallpaperConfig.TARGET_OPTIONS.forEach { (value, label) ->
+                val selected = snapshot.target == value
+                TextButton(
+                    onClick = {
+                        if (busy) return@TextButton
+                        WallpaperConfig.setTarget(context, value)
+                        snapshot = snapshot.copy(target = value)
+                    },
+                    enabled = !busy,
+                ) {
+                    Text(
+                        text = if (selected) "● $label" else label,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                }
+            }
+        }
+
+        TextButton(
+            onClick = { runCropJob(restore = false) },
+            enabled = !busy,
+        ) {
+            Text("一键裁剪并应用")
+        }
+        Text(
+            text = "桌面与锁屏各自判类型：视频换 *_small.mp4，静态图裁 *_small.jpg（含深色那份）；" +
+                "从内屏全幅出发，连点不会越裁越窄",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+
+        TextButton(
+            onClick = { runCropJob(restore = true) },
+            enabled = !busy,
+        ) {
+            Text("恢复原始文件")
+        }
+        Text(
+            text = "把全幅那张复制回外屏文件，等同系统默认的居中裁剪（需 root）",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 10.dp),
+        )
     }
 
     SectionLabel("说明")
@@ -84,7 +214,7 @@ fun WallpaperSettingsPage() {
         Text(
             text = "图片壁纸右对齐由 miwallpaper 进程 hook changeMvpMatrixCrop 实现，" +
                 "请确保 LSPosed 作用域勾选 com.miui.miwallpaper。" +
-                "一键裁剪外屏 *_small 文件尚未移植（需要 root 改写主题壁纸目录）。",
+                "一键裁剪需 root：改写 theme_magic 外屏 *_small 副本后重启壁纸服务。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(vertical = 12.dp),

@@ -6,18 +6,18 @@ import android.hardware.display.DisplayManager
 import android.view.Display
 
 /**
- * Wallpaper right-align prefs in SharedPreferences `config` (keys from 18duo eo0).
+ * Wallpaper right-align prefs in SharedPreferences `config` (keys from 18duo eo0 / go0).
  *
  * - wallpaperRight
  * - wallpaperOuterW / wallpaperOuterH
- *
- * Also stores wallpaperTarget / wallpaperAppliedAt for UI status (crop tooling not ported).
+ * - wallpaperTarget (`all` / `home` / `lock`)
+ * - wallpaperAppliedAt
  */
 data class WallpaperConfigSnapshot(
     val rightAlign: Boolean = false,
     val outerW: Int = 0,
     val outerH: Int = 0,
-    val target: String = "both",
+    val target: String = "all",
     val appliedAt: Long = 0L,
 )
 
@@ -30,8 +30,23 @@ object WallpaperConfig {
     const val KEY_TARGET = "wallpaperTarget"
     const val KEY_APPLIED_AT = "wallpaperAppliedAt"
 
+    val TARGET_OPTIONS = listOf(
+        "all" to "全部",
+        "home" to "只裁桌面",
+        "lock" to "只裁锁屏",
+    )
+
     fun preferences(context: Context): SharedPreferences =
         ConfigPrefsBridge.preferences(context)
+
+    fun normalizeTarget(raw: String?): String = when (raw) {
+        "home", "lock" -> raw
+        "both" -> "all"
+        else -> "all"
+    }
+
+    fun targetLabel(target: String): String =
+        TARGET_OPTIONS.firstOrNull { it.first == normalizeTarget(target) }?.second ?: "全部"
 
     fun load(context: Context): WallpaperConfigSnapshot {
         val prefs = preferences(context)
@@ -39,7 +54,7 @@ object WallpaperConfig {
             rightAlign = prefs.getBoolean(KEY_RIGHT, false),
             outerW = prefs.getInt(KEY_OUTER_W, 0),
             outerH = prefs.getInt(KEY_OUTER_H, 0),
-            target = prefs.getString(KEY_TARGET, "both") ?: "both",
+            target = normalizeTarget(prefs.getString(KEY_TARGET, "all")),
             appliedAt = prefs.getLong(KEY_APPLIED_AT, 0L),
         )
     }
@@ -57,7 +72,14 @@ object WallpaperConfig {
         ConfigPrefsBridge.pushToRemote(context)
     }
 
-    /** Probe the smallest physical display (outer cover) via DisplayManager. */
+    fun setTarget(context: Context, target: String) {
+        preferences(context).edit()
+            .putString(KEY_TARGET, normalizeTarget(target))
+            .commit()
+        ConfigPrefsBridge.pushToRemote(context)
+    }
+
+    /** Probe the smallest physical display (outer cover) via DisplayManager (no root). */
     fun probeOuterSize(context: Context): IntArray {
         return try {
             val dm = context.getSystemService(DisplayManager::class.java) ?: return intArrayOf(0, 0)
