@@ -97,12 +97,13 @@ private fun SoftGlassSettingsContent(
 
     BackHandler(enabled = page != Page.HOME) { pageName = Page.HOME.name }
 
+    // When embedded in FoldSettingsApp, the outer shell already owns verticalScroll.
+    // Nesting another verticalScroll here gets infinite max height and crashes on launch.
     val body: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (embedded) Modifier else Modifier.fillMaxSize())
-                .verticalScroll(rememberScrollState())
+                .then(if (embedded) Modifier else Modifier.fillMaxSize().verticalScroll(rememberScrollState()))
                 .padding(horizontal = if (embedded) 0.dp else 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
