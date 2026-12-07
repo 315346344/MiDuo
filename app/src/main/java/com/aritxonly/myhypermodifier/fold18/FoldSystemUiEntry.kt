@@ -1,7 +1,10 @@
 package com.aritxonly.myhypermodifier.fold18
 
+import android.app.Application
+import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.aritxonly.myhypermodifier.fold18.rotation.RotationHost
 import io.github.libxposed.api.XposedModule
 
 /**
@@ -21,37 +24,68 @@ object FoldSystemUiEntry {
         classLoader: ClassLoader,
         remotePrefs: SharedPreferences? = null,
     ) {
-        if (!DeviceGate.isXiaomi18Fold()) {
-            Log.i(TAG, "skip fold hooks: not 18 Fold")
-            return
-        }
+        try {
+            if (!DeviceGate.isXiaomi18Fold()) {
+                Log.i(TAG, "skip fold hooks: not 18 Fold")
+                return
+            }
 
-        val prefs = remotePrefs ?: try {
-            module.getRemotePreferences(PREFS_NAME)
+            val prefs = remotePrefs ?: try {
+                module.getRemotePreferences(PREFS_NAME)
+            } catch (error: Throwable) {
+                Log.w(TAG, "remote prefs unavailable; fold snapshot not loaded", error)
+                null
+            }
+
+            if (prefs != null) {
+                loadSnapshot(prefs)
+                try {
+                    prefs.registerOnSharedPreferenceChangeListener { shared, key ->
+                        if (key == null || key.startsWith("rotation.") || key.startsWith("split.")) {
+                            loadSnapshot(shared)
+                        }
+                    }
+                } catch (error: Throwable) {
+                    Log.w(TAG, "fold prefs change listener unavailable", error)
+                }
+            } else {
+                FoldPrefsHolder.update(FoldPrefs.defaults())
+                Log.w(TAG, "using FoldPrefs defaults (no remote prefs)")
+            }
+
+            Log.i(TAG, "gate passed: Xiaomi 18 Fold — starting rotation host")
+            startRotationHost(classLoader)
         } catch (error: Throwable) {
-            Log.w(TAG, "remote prefs unavailable; fold snapshot not loaded", error)
+            Log.e(TAG, "installIfNeeded failed (swallowed)", error)
+        }
+    }
+
+    private fun startRotationHost(classLoader: ClassLoader) {
+        try {
+            val hostCtx = hostApplication(classLoader)
+            if (hostCtx == null) {
+                Log.w(TAG, "host Application unavailable; rotation host deferred")
+                return
+            }
+            RotationHost.start(hostCtx)
+        } catch (error: Throwable) {
+            Log.e(TAG, "rotation host start failed (swallowed)", error)
+        }
+    }
+
+    private fun hostApplication(classLoader: ClassLoader): Context? {
+        return try {
+            val atCls = Class.forName("android.app.ActivityThread", false, classLoader)
+            val at = atCls.getDeclaredMethod("currentActivityThread")
+                .apply { isAccessible = true }
+                .invoke(null)
+            atCls.getDeclaredMethod("getApplication")
+                .apply { isAccessible = true }
+                .invoke(at) as? Application
+        } catch (error: Throwable) {
+            Log.w(TAG, "ActivityThread.getApplication failed", error)
             null
         }
-
-        if (prefs != null) {
-            loadSnapshot(prefs)
-            try {
-                prefs.registerOnSharedPreferenceChangeListener { shared, key ->
-                    if (key == null || key.startsWith("rotation.") || key.startsWith("split.")) {
-                        loadSnapshot(shared)
-                    }
-                }
-            } catch (error: Throwable) {
-                Log.w(TAG, "fold prefs change listener unavailable", error)
-            }
-        } else {
-            FoldPrefsHolder.update(FoldPrefs.defaults())
-            Log.w(TAG, "using FoldPrefs defaults (no remote prefs)")
-        }
-
-        Log.i(TAG, "gate passed: Xiaomi 18 Fold — fold prefs snapshot ready for P1")
-        // TODO(P1): install rotation / split hosts for 18 Fold using [module] + [classLoader].
-        // Do not port HyperPlus yet; keep this stub device-gated only.
     }
 
     private fun loadSnapshot(prefs: SharedPreferences) {
@@ -64,9 +98,11 @@ object FoldSystemUiEntry {
                     "split=${snapshot.splitEnabled} side=${snapshot.splitSide} " +
                     "rotExempt=${snapshot.rotationExempt.size} splitExempt=${snapshot.splitExempt.size}",
             )
+            RotationHost.onPrefsChanged()
         } catch (error: Throwable) {
             FoldPrefsHolder.update(FoldPrefs.defaults())
             Log.w(TAG, "fold prefs load failed; using defaults", error)
+            runCatching { RotationHost.onPrefsChanged() }
         }
     }
 }
