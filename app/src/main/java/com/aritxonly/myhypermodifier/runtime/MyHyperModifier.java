@@ -82,7 +82,8 @@ public final class MyHyperModifier extends XposedModule {
             // SystemUI needs the saved gesture-handle mode before its first draw callback.
             ModuleSettings.loadImmediately();
             // Fold stub is invoked from MyHyperModifier — do not add a second java_init.list entry.
-            FoldSystemUiEntry.installIfNeeded(this, param.getClassLoader());
+            // Reuse the already-opened modifier_settings remote prefs for rotation.* / split.*.
+            FoldSystemUiEntry.installIfNeeded(this, param.getClassLoader(), preferences);
             scheduleDeferredHandleHooks(param.getClassLoader());
             return;
         }
