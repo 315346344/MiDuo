@@ -19,7 +19,7 @@
         android:supportsRtl="true"
         android:extractNativeLibs="false"
         android:theme="@style/AppTheme">
-        <!-- 模块主入口：桌面 / 底栏 / 旋转 / 分屏 统一设置页。
+        <!-- 模块主入口：底栏 / 旋转 统一设置页。
              LSPosed 里点齿轮进这里。
              注意：这里**不能**带 LAUNCHER，否则桌面图标会绕过下面的 alias 一直显示，
              「显示桌面图标」开关就失效了（1.1.0/1.1.1 的 bug）。 -->

@@ -229,7 +229,7 @@ private fun HomePage(
         Card {
             NavigationRow(
                 title = "返回主界面",
-                subtitle = "桌面 · 底栏 · 旋转 · 分屏",
+                subtitle = "底栏 · 旋转",
                 active = false,
                 inScope = true,
                 onClick = { (context as? android.app.Activity)?.finish() },

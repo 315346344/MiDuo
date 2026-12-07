@@ -3,15 +3,12 @@ package com.aritxonly.myhypermodifier.fold18
 import android.content.SharedPreferences
 import java.util.Locale
 
-/** Immutable snapshot of fold rotation / split preferences. */
+/** Immutable snapshot of fold rotation preferences. */
 data class FoldPrefsSnapshot(
     val globalMode: String,
     val hintMs: Int,
     val rotationExempt: Set<String>,
     val perAppModes: Map<String, String>,
-    val splitEnabled: Boolean,
-    val splitSide: String,
-    val splitExempt: Set<String>,
 )
 
 /**
@@ -32,7 +29,7 @@ object FoldPrefsHolder {
 }
 
 /**
- * Read/write helpers for `rotation.*` / `split.*` keys inside `modifier_settings`.
+ * Read/write helpers for `rotation.*` keys inside `modifier_settings`.
  *
  * Settings process writes via [save] / individual writers; SystemUI loads via [load]
  * into [FoldPrefsHolder].
@@ -41,9 +38,6 @@ object FoldPrefs {
     const val MODE_SEMI = "SEMI"
     const val MODE_AUTO_ON = "AUTO_ON"
     const val MODE_AUTO_OFF = "AUTO_OFF"
-
-    const val SIDE_LEFT = "LEFT"
-    const val SIDE_RIGHT = "RIGHT"
 
     const val HINT_MS_MIN = 1_000
     const val HINT_MS_MAX = 60_000
@@ -54,9 +48,6 @@ object FoldPrefs {
         hintMs = HINT_MS_DEFAULT,
         rotationExempt = DefaultGamePackages.LIST,
         perAppModes = emptyMap(),
-        splitEnabled = false,
-        splitSide = SIDE_LEFT,
-        splitExempt = DefaultGamePackages.LIST,
     )
 
     fun clampHintMs(ms: Int): Int = ms.coerceIn(HINT_MS_MIN, HINT_MS_MAX)
@@ -76,19 +67,6 @@ object FoldPrefs {
             perAppModes = parsePerAppModes(
                 prefs.getString(FoldPrefsKeys.ROTATION_PER_APP, ""),
             ),
-            splitEnabled = readBoolean(
-                prefs,
-                FoldPrefsKeys.SPLIT_ENABLED,
-                defaults.splitEnabled,
-            ),
-            splitSide = normalizeSide(
-                prefs.getString(FoldPrefsKeys.SPLIT_SIDE, defaults.splitSide),
-            ),
-            splitExempt = if (prefs.contains(FoldPrefsKeys.SPLIT_EXEMPT)) {
-                parsePackageList(prefs.getString(FoldPrefsKeys.SPLIT_EXEMPT, ""))
-            } else {
-                defaults.splitExempt
-            },
         )
     }
 
@@ -108,30 +86,12 @@ object FoldPrefs {
         }
     }
 
-    /** Remote prefs may surface booleans as Int/String; never let that wipe the whole snapshot. */
-    private fun readBoolean(prefs: SharedPreferences, key: String, defaultValue: Boolean): Boolean {
-        if (!prefs.contains(key)) return defaultValue
-        return try {
-            prefs.getBoolean(key, defaultValue)
-        } catch (_: ClassCastException) {
-            when (val raw = prefs.getAll()[key]) {
-                is Boolean -> raw
-                is Number -> raw.toInt() != 0
-                is String -> raw.equals("true", ignoreCase = true) || raw == "1"
-                else -> defaultValue
-            }
-        }
-    }
-
     fun save(prefs: SharedPreferences, snapshot: FoldPrefsSnapshot): Boolean {
         return prefs.edit()
             .putString(FoldPrefsKeys.ROTATION_GLOBAL_MODE, normalizeMode(snapshot.globalMode))
             .putInt(FoldPrefsKeys.ROTATION_HINT_MS, clampHintMs(snapshot.hintMs))
             .putString(FoldPrefsKeys.ROTATION_EXEMPT, serializePackageList(snapshot.rotationExempt))
             .putString(FoldPrefsKeys.ROTATION_PER_APP, serializePerAppModes(snapshot.perAppModes))
-            .putBoolean(FoldPrefsKeys.SPLIT_ENABLED, snapshot.splitEnabled)
-            .putString(FoldPrefsKeys.SPLIT_SIDE, normalizeSide(snapshot.splitSide))
-            .putString(FoldPrefsKeys.SPLIT_EXEMPT, serializePackageList(snapshot.splitExempt))
             .commit()
     }
 
@@ -146,15 +106,6 @@ object FoldPrefs {
 
     fun writePerAppModes(prefs: SharedPreferences, modes: Map<String, String>): Boolean =
         prefs.edit().putString(FoldPrefsKeys.ROTATION_PER_APP, serializePerAppModes(modes)).commit()
-
-    fun writeSplitEnabled(prefs: SharedPreferences, enabled: Boolean): Boolean =
-        prefs.edit().putBoolean(FoldPrefsKeys.SPLIT_ENABLED, enabled).commit()
-
-    fun writeSplitSide(prefs: SharedPreferences, side: String): Boolean =
-        prefs.edit().putString(FoldPrefsKeys.SPLIT_SIDE, normalizeSide(side)).commit()
-
-    fun writeSplitExempt(prefs: SharedPreferences, packages: Collection<String>): Boolean =
-        prefs.edit().putString(FoldPrefsKeys.SPLIT_EXEMPT, serializePackageList(packages)).commit()
 
     fun parsePackageList(raw: String?): Set<String> {
         if (raw.isNullOrBlank()) return emptySet()
@@ -203,11 +154,4 @@ object FoldPrefs {
         }
     }
 
-    fun normalizeSide(raw: String?): String {
-        val value = raw?.trim()?.uppercase(Locale.ROOT).orEmpty()
-        return when (value) {
-            SIDE_RIGHT -> SIDE_RIGHT
-            else -> SIDE_LEFT
-        }
-    }
 }

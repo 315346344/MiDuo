@@ -7,7 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.aritxonly.myhypermodifier.fold18.rotation.RotationHost
-import com.aritxonly.myhypermodifier.fold18.split.SplitHost
 import io.github.libxposed.api.XposedModule
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -18,8 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Call [installIfNeeded] from the SystemUI branch of that module.
  *
  * HyperPlus boots after a delay because [Application] is often still null in [onPackageReady].
- * MiDuo previously returned on null and never retried ("deferred" was a lie) — light-fold then
- * never registered the hinge sensor or WMShell capture.
+ * Retry until a host Context exists so rotation can register.
  */
 object FoldSystemUiEntry {
     private const val TAG = "MiDuoFold"
@@ -60,7 +58,7 @@ object FoldSystemUiEntry {
                 loadSnapshot(prefs)
                 try {
                     prefs.registerOnSharedPreferenceChangeListener { shared, key ->
-                        if (key == null || key.startsWith("rotation.") || key.startsWith("split.")) {
+                        if (key == null || key.startsWith("rotation.")) {
                             loadSnapshot(shared)
                         }
                     }
@@ -72,10 +70,10 @@ object FoldSystemUiEntry {
                 Log.w(TAG, "using FoldPrefs defaults (no remote prefs)")
             }
 
-            Log.i(TAG, "gate passed: Xiaomi 18 Fold — scheduling rotation + split hosts")
+            Log.i(TAG, "gate passed: Xiaomi 18 Fold — scheduling rotation host")
             for (delay in HOST_RETRY_DELAYS_MS) {
                 mainHandler.postDelayed({
-                    runCatching { tryStartHosts(module, classLoader) }
+                    runCatching { tryStartHosts(classLoader) }
                         .onFailure { Log.e(TAG, "tryStartHosts failed (swallowed)", it) }
                 }, delay)
             }
@@ -84,7 +82,7 @@ object FoldSystemUiEntry {
         }
     }
 
-    private fun tryStartHosts(module: XposedModule, classLoader: ClassLoader) {
+    private fun tryStartHosts(classLoader: ClassLoader) {
         if (hostsReady.get()) return
         val hostCtx = hostContext(classLoader)
         if (hostCtx == null) {
@@ -92,11 +90,8 @@ object FoldSystemUiEntry {
             return
         }
         startRotationHost(hostCtx)
-        startSplitHost(module, hostCtx, classLoader)
-        if (SplitHost.isStarted()) {
-            hostsReady.set(true)
-            Log.i(TAG, "fold hosts ready (ctx=${hostCtx.javaClass.name})")
-        }
+        hostsReady.set(true)
+        Log.i(TAG, "rotation host ready (ctx=${hostCtx.javaClass.name})")
     }
 
     private fun startRotationHost(hostCtx: Context) {
@@ -104,14 +99,6 @@ object FoldSystemUiEntry {
             RotationHost.start(hostCtx)
         } catch (error: Throwable) {
             Log.e(TAG, "rotation host start failed (swallowed)", error)
-        }
-    }
-
-    private fun startSplitHost(module: XposedModule, hostCtx: Context, classLoader: ClassLoader) {
-        try {
-            SplitHost.start(module, hostCtx, classLoader)
-        } catch (error: Throwable) {
-            Log.e(TAG, "split host start failed (swallowed)", error)
         }
     }
 
@@ -157,16 +144,13 @@ object FoldSystemUiEntry {
             Log.i(
                 TAG,
                 "fold prefs loaded mode=${snapshot.globalMode} hintMs=${snapshot.hintMs} " +
-                    "split=${snapshot.splitEnabled} side=${snapshot.splitSide} " +
-                    "rotExempt=${snapshot.rotationExempt.size} splitExempt=${snapshot.splitExempt.size}",
+                    "rotExempt=${snapshot.rotationExempt.size}",
             )
             RotationHost.onPrefsChanged()
-            SplitHost.onPrefsChanged()
         } catch (error: Throwable) {
             FoldPrefsHolder.update(FoldPrefs.defaults())
             Log.w(TAG, "fold prefs load failed; using defaults", error)
             runCatching { RotationHost.onPrefsChanged() }
-            runCatching { SplitHost.onPrefsChanged() }
         }
     }
 }

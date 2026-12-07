@@ -75,9 +75,7 @@ private enum class FoldPage(
     val railLabel: String,
 ) {
     DOCK("DUO 适配列表", "底栏"),
-    DESKTOP("桌面", "桌面"),
     ROTATION("旋转", "旋转"),
-    SPLIT("分屏", "分屏"),
     ABOUT("关于", "关于"),
 }
 
@@ -93,7 +91,7 @@ private val DuoRailShadow = ComposeColor(0x28000000)
 
 /**
  * Primary module settings entry (LSPosed gear / optional launcher alias).
- * Hosts「旋转」「分屏」and entries for dock detail / placeholders matching the MIDUO nav shape.
+ * Hosts dock settings, rotation, and about.
  */
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -171,9 +169,7 @@ private fun FoldSettingsApp() {
                 )
                 when (page) {
                     FoldPage.DOCK -> SoftGlassSettingsEmbedded()
-                    FoldPage.DESKTOP -> DesktopSettingsPage()
                     FoldPage.ROTATION -> RotationSettingsPage()
-                    FoldPage.SPLIT -> SplitSettingsPage()
                     FoldPage.ABOUT -> AboutPage(
                         updateStatus = updateStatus,
                         pendingApk = pendingApk,
@@ -204,14 +200,14 @@ private fun RightRail(
     val activeBg = if (dark) DuoRailActiveDark else DuoRailActiveLight
     val activeFg = if (dark) DuoRailActiveLight else ComposeColor.White
     val idleFg = if (dark) DuoRailIdleDark else DuoRailIdleLight
-    val shape = RoundedCornerShape(32.dp)
+    val shape = RoundedCornerShape(24.dp)
     val density = LocalDensity.current
-    val stroke = with(density) { 1.6.dp.toPx() }
+    val stroke = with(density) { 1.35.dp.toPx() }
 
     Column(
         modifier = Modifier
             .shadow(
-                elevation = 18.dp,
+                elevation = 12.dp,
                 shape = shape,
                 clip = false,
                 ambientColor = DuoRailShadow,
@@ -219,23 +215,23 @@ private fun RightRail(
             )
             .clip(shape)
             .background(pill)
-            .padding(horizontal = 8.dp, vertical = 12.dp),
+            .padding(horizontal = 5.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         FoldPage.entries.forEach { item ->
             val active = item == selected
             Column(
                 modifier = Modifier
-                    .width(52.dp)
-                    .clip(RoundedCornerShape(20.dp))
+                    .width(40.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable { onSelect(item) }
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
+                        .size(32.dp)
                         .clip(CircleShape)
                         .background(if (active) activeBg else ComposeColor.Transparent),
                     contentAlignment = Alignment.Center,
@@ -244,13 +240,13 @@ private fun RightRail(
                         page = item,
                         color = if (active) activeFg else idleFg,
                         strokeWidth = stroke,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(1.dp))
                 Text(
                     text = item.railLabel,
-                    fontSize = 9.sp,
+                    fontSize = 8.sp,
                     fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
                     color = if (active) activeBg else idleFg,
                     textAlign = TextAlign.Center,
@@ -283,20 +279,6 @@ private fun RailGlyph(
                 drawRoundRect(color, Offset(0f, cell + gap), Size(cell, cell), r, style = stroke)
                 drawRoundRect(color, Offset(cell + gap, cell + gap), Size(cell, cell), r, style = stroke)
             }
-            FoldPage.DESKTOP -> {
-                // monitor
-                val frame = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                drawRoundRect(
-                    color,
-                    Offset(w * 0.08f, h * 0.08f),
-                    Size(w * 0.84f, h * 0.58f),
-                    CornerRadius(w * 0.08f, w * 0.08f),
-                    style = frame,
-                )
-                drawLine(color, Offset(w * 0.38f, h * 0.72f), Offset(w * 0.62f, h * 0.72f), strokeWidth, StrokeCap.Round)
-                drawLine(color, Offset(w * 0.5f, h * 0.66f), Offset(w * 0.5f, h * 0.72f), strokeWidth, StrokeCap.Round)
-                drawLine(color, Offset(w * 0.28f, h * 0.86f), Offset(w * 0.72f, h * 0.86f), strokeWidth, StrokeCap.Round)
-            }
             FoldPage.ROTATION -> {
                 // circular arrows
                 drawArc(
@@ -311,24 +293,6 @@ private fun RailGlyph(
                 val tip = Offset(w * 0.78f, h * 0.22f)
                 drawLine(color, tip, Offset(tip.x - w * 0.16f, tip.y), strokeWidth, StrokeCap.Round)
                 drawLine(color, tip, Offset(tip.x, tip.y + h * 0.16f), strokeWidth, StrokeCap.Round)
-            }
-            FoldPage.SPLIT -> {
-                // two overlapping rounded rects
-                val r = CornerRadius(w * 0.12f, w * 0.12f)
-                drawRoundRect(
-                    color,
-                    Offset(w * 0.08f, h * 0.18f),
-                    Size(w * 0.48f, h * 0.64f),
-                    r,
-                    style = stroke,
-                )
-                drawRoundRect(
-                    color,
-                    Offset(w * 0.44f, h * 0.18f),
-                    Size(w * 0.48f, h * 0.64f),
-                    r,
-                    style = stroke,
-                )
             }
             FoldPage.ABOUT -> {
                 // info circle + i
@@ -480,7 +444,7 @@ private fun AboutPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "面向小米 18 Fold：柔光玻璃底栏 + 半自动旋转 + 轻折分屏。",
+                "面向小米 18 Fold：抖音柔光底栏 + 半自动旋转。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -509,7 +473,7 @@ private fun AboutPage(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "旋转 / 分屏仅在门控通过后于 SystemUI 安装；玻璃底栏不受此门控禁用。",
+                "旋转仅在门控通过后于 SystemUI 安装；抖音底栏不受此门控禁用。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -520,7 +484,7 @@ private fun AboutPage(
     Card {
         Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                "MIDUO（GPL-3.0）· HyperPlus（AGPL-3.0，旋转/分屏移植）· HyperModifier（GPL-3.0）· Deadliner（MIT）",
+                "MIDUO（GPL-3.0）· HyperPlus（AGPL-3.0，旋转移植）· HyperModifier（GPL-3.0）· Deadliner（MIT）",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(

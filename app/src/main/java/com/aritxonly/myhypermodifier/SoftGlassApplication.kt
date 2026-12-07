@@ -1,7 +1,6 @@
 package com.aritxonly.myhypermodifier
 
 import android.app.Application
-import com.aritxonly.myhypermodifier.fold.subscreen.GlassMask
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 
@@ -9,7 +8,6 @@ import io.github.libxposed.service.XposedServiceHelper
 class SoftGlassApplication : Application(), XposedServiceHelper.OnServiceListener {
     override fun onCreate() {
         super.onCreate()
-        GlassMask.attach(this)
         XposedServiceHelper.registerListener(this)
     }
 
