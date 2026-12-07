@@ -10,6 +10,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import com.aritxonly.myhypermodifier.fold18.FoldSystemUiEntry;
+
 import io.github.libxposed.api.XposedModule;
 import io.github.libxposed.api.XposedModuleInterface;
 
@@ -79,6 +81,8 @@ public final class MyHyperModifier extends XposedModule {
         if (SYSTEM_UI.equals(packageName)) {
             // SystemUI needs the saved gesture-handle mode before its first draw callback.
             ModuleSettings.loadImmediately();
+            // Fold stub is invoked from MyHyperModifier — do not add a second java_init.list entry.
+            FoldSystemUiEntry.installIfNeeded(this, param.getClassLoader());
             scheduleDeferredHandleHooks(param.getClassLoader());
             return;
         }
