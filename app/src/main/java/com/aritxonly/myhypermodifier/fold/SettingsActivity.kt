@@ -1,16 +1,15 @@
 package com.aritxonly.myhypermodifier.fold
 
 import android.content.ComponentName
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -20,13 +19,17 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -46,29 +49,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import com.aritxonly.myhypermodifier.SettingsActivity as DockDetailSettingsActivity
 import com.aritxonly.myhypermodifier.fold18.DeviceGate
 import com.aritxonly.myhypermodifier.fold.update.GithubReleaseUpdater
 import com.aritxonly.myhypermodifier.fold.update.UpdateInstaller
+import com.aritxonly.myhypermodifier.ui.SoftGlassSettingsEmbedded
 import java.io.File
 
-private enum class FoldPage(val title: String) {
-    HOME("Mi Duo"),
-    DESKTOP("桌面"),
-    CAMERA("相机"),
-    WALLPAPER("壁纸"),
-    ROTATION("旋转"),
-    SPLIT("分屏"),
-    ABOUT("关于"),
+private enum class FoldPage(
+    val title: String,
+    val railLabel: String,
+    val glyph: String,
+) {
+    DOCK("DUO 适配列表", "底栏", "▦"),
+    DESKTOP("桌面", "桌面", "▣"),
+    CAMERA("相机", "相机", "◎"),
+    WALLPAPER("壁纸", "壁纸", "◫"),
+    ROTATION("旋转", "旋转", "↻"),
+    SPLIT("分屏", "分屏", "⧉"),
+    ABOUT("关于", "关于", "ⓘ"),
 }
+
+private val DuoAccent = ComposeColor(0xFF5B8FF9)
+private val DuoBgLight = ComposeColor(0xFFF3F5F9)
+private val DuoBgDark = ComposeColor(0xFF121418)
+private val DuoRailStroke = ComposeColor(0xFFD5DBE6)
 
 /**
  * Primary module settings entry (LSPosed gear / optional launcher alias).
@@ -97,9 +109,10 @@ class SettingsActivity : ComponentActivity() {
 
 @Composable
 private fun FoldSettingsApp() {
-    var pageName by rememberSaveable { mutableStateOf(FoldPage.HOME.name) }
-    val page = FoldPage.entries.firstOrNull { it.name == pageName } ?: FoldPage.HOME
+    var pageName by rememberSaveable { mutableStateOf(FoldPage.DOCK.name) }
+    val page = FoldPage.entries.firstOrNull { it.name == pageName } ?: FoldPage.DOCK
     val context = LocalContext.current
+    val dark = isSystemInDarkTheme()
     var updateStatus by remember { mutableStateOf<GithubReleaseUpdater.Status>(GithubReleaseUpdater.Status.Idle) }
     var pendingApk by remember { mutableStateOf<File?>(null) }
 
@@ -116,10 +129,6 @@ private fun FoldSettingsApp() {
         runUpdateCheck(force = false)
     }
 
-    BackHandler(enabled = page != FoldPage.HOME) { pageName = FoldPage.HOME.name }
-
-    // Shared scroll host: reset to top on every page change (otherwise entering a
-    // shorter/taller secondary page keeps the previous offset and lands at the bottom).
     val scrollState = rememberScrollState()
     LaunchedEffect(pageName) {
         scrollState.scrollTo(0)
@@ -127,41 +136,31 @@ private fun FoldSettingsApp() {
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
+        color = if (dark) DuoBgDark else DuoBgLight,
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.systemBars),
+                .windowInsetsPadding(WindowInsets.systemBars)
+                .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
         ) {
-            Header(
-                title = page.title,
-                onBack = if (page == FoldPage.HOME) null else ({ pageName = FoldPage.HOME.name }),
-            )
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxHeight()
                     .verticalScroll(scrollState)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(end = 10.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Text(
+                    text = page.title,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                )
                 when (page) {
-                    FoldPage.HOME -> HomePage(
-                        updateStatus = updateStatus,
-                        pendingApk = pendingApk,
-                        onCheckUpdate = { runUpdateCheck(force = true) },
-                        onOpenDesktop = { pageName = FoldPage.DESKTOP.name },
-                        onOpenCamera = { pageName = FoldPage.CAMERA.name },
-                        onOpenWallpaper = { pageName = FoldPage.WALLPAPER.name },
-                        onOpenRotation = { pageName = FoldPage.ROTATION.name },
-                        onOpenSplit = { pageName = FoldPage.SPLIT.name },
-                        onOpenAbout = { pageName = FoldPage.ABOUT.name },
-                        onOpenDockDetail = {
-                            context.startActivity(
-                                Intent(context, DockDetailSettingsActivity::class.java),
-                            )
-                        },
-                    )
+                    FoldPage.DOCK -> SoftGlassSettingsEmbedded()
                     FoldPage.DESKTOP -> DesktopSettingsPage()
                     FoldPage.CAMERA -> CameraSettingsPage()
                     FoldPage.WALLPAPER -> WallpaperSettingsPage()
@@ -175,118 +174,80 @@ private fun FoldSettingsApp() {
                 }
                 Spacer(Modifier.height(24.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun Header(title: String, onBack: (() -> Unit)?) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.linearGradient(
-                    listOf(ComposeColor(0xFF1F6FEB), ComposeColor(0xFF58A6FF)),
-                ),
-            )
-            .padding(horizontal = 20.dp, vertical = 22.dp),
-    ) {
-        Column {
-            if (onBack != null) {
-                Text(
-                    text = "← 返回",
-                    color = ComposeColor.White.copy(alpha = 0.9f),
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(onClick = onBack)
-                        .padding(vertical = 2.dp, horizontal = 2.dp),
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            Text(
-                text = title,
-                color = ComposeColor.White,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "桌面 · 底栏 · 相机 · 壁纸 · 旋转 · 分屏",
-                color = ComposeColor.White.copy(alpha = 0.78f),
-                fontSize = 12.sp,
+            RightRail(
+                selected = page,
+                onSelect = { pageName = it.name },
             )
         }
     }
 }
 
 @Composable
-private fun HomePage(
-    updateStatus: GithubReleaseUpdater.Status,
-    pendingApk: File?,
-    onCheckUpdate: () -> Unit,
-    onOpenDesktop: () -> Unit,
-    onOpenCamera: () -> Unit,
-    onOpenWallpaper: () -> Unit,
-    onOpenRotation: () -> Unit,
-    onOpenSplit: () -> Unit,
-    onOpenAbout: () -> Unit,
-    onOpenDockDetail: () -> Unit,
+private fun RightRail(
+    selected: FoldPage,
+    onSelect: (FoldPage) -> Unit,
 ) {
-    SectionLabel("功能")
-    Card {
-        NavRow(
-            title = "桌面",
-            subtitle = "柔光玻璃图标 / MAML / 小组件",
-            onClick = onOpenDesktop,
-        )
-        HorizontalDivider()
-        NavRow(
-            title = "底栏",
-            subtitle = "柔光玻璃底栏细节设置",
-            onClick = onOpenDockDetail,
-        )
-        HorizontalDivider()
-        NavRow(
-            title = "相机",
-            subtitle = "外屏视频替换取景",
-            onClick = onOpenCamera,
-        )
-        HorizontalDivider()
-        NavRow(
-            title = "壁纸",
-            subtitle = "图片壁纸右对齐",
-            onClick = onOpenWallpaper,
-        )
-        HorizontalDivider()
-        NavRow(
-            title = "旋转",
-            subtitle = "半自动 / 系统自动旋转 / 不干预名单",
-            onClick = onOpenRotation,
-        )
-        HorizontalDivider()
-        NavRow(
-            title = "分屏",
-            subtitle = "轻折分屏 / 应用位置 / 不分屏名单",
-            onClick = onOpenSplit,
-        )
-    }
-
-    SectionLabel("其他")
-    Card {
-        DesktopIconRow()
-        HorizontalDivider()
-        UpdateCheckRow(
-            status = updateStatus,
-            pendingApk = pendingApk,
-            onCheckUpdate = onCheckUpdate,
-        )
-        HorizontalDivider()
-        NavRow(
-            title = "关于",
-            subtitle = "版本与说明",
-            onClick = onOpenAbout,
-        )
+    val dark = isSystemInDarkTheme()
+    Surface(
+        modifier = Modifier
+            .width(64.dp)
+            .fillMaxHeight()
+            .padding(vertical = 4.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = if (dark) ComposeColor(0xFF1C1F26) else ComposeColor.White,
+        tonalElevation = 0.dp,
+        shadowElevation = 2.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .border(
+                    width = 1.dp,
+                    color = if (dark) ComposeColor(0xFF2A303A) else DuoRailStroke,
+                    shape = RoundedCornerShape(28.dp),
+                )
+                .padding(vertical = 10.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            FoldPage.entries.forEach { item ->
+                val active = item == selected
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSelect(item) }
+                        .padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (active) DuoAccent.copy(alpha = 0.16f)
+                                else ComposeColor.Transparent,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = item.glyph,
+                            fontSize = 14.sp,
+                            color = if (active) DuoAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = item.railLabel,
+                        fontSize = 10.sp,
+                        color = if (active) DuoAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -399,6 +360,11 @@ private fun AboutPage(
         Build.PRODUCT?.takeIf { it.isNotBlank() }?.let { "PRODUCT=$it" },
     ).joinToString(" · ").ifBlank { "—" }
 
+    SectionLabel("桌面图标")
+    Card {
+        DesktopIconRow()
+    }
+
     SectionLabel("版本")
     Card {
         Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -504,11 +470,13 @@ private fun NavRow(title: String, subtitle: String, onClick: () -> Unit) {
 
 @Composable
 private fun Card(content: @Composable ColumnScope.() -> Unit) {
+    val dark = isSystemInDarkTheme()
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(22.dp),
+        color = if (dark) ComposeColor(0xFF1C1F26) else ComposeColor.White,
         tonalElevation = 0.dp,
+        shadowElevation = 1.dp,
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

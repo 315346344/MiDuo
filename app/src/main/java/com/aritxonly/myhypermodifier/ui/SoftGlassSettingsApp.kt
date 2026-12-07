@@ -66,12 +66,24 @@ fun SoftGlassSettingsApp() {
     MaterialTheme(
         colorScheme = if (dark) darkColorScheme() else lightColorScheme(),
     ) {
-        SoftGlassSettingsContent()
+        SoftGlassSettingsContent(embedded = false)
     }
 }
 
+/**
+ * Dock / adaptation list content for embedding inside the main Mi Duo shell
+ * (right-rail layout). Skips its own status-bar chrome and activity finish row.
+ */
 @Composable
-private fun SoftGlassSettingsContent() {
+fun SoftGlassSettingsEmbedded(modifier: Modifier = Modifier) {
+    SoftGlassSettingsContent(embedded = true, modifier = modifier)
+}
+
+@Composable
+private fun SoftGlassSettingsContent(
+    embedded: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     var settings by remember { mutableStateOf(ModifierSettingsStore.load(context)) }
     var pageName by rememberSaveable { mutableStateOf(Page.HOME.name) }
@@ -85,41 +97,62 @@ private fun SoftGlassSettingsContent() {
 
     BackHandler(enabled = page != Page.HOME) { pageName = Page.HOME.name }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
-    ) {
+    val body: @Composable () -> Unit = {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.systemBars),
+                .fillMaxWidth()
+                .then(if (embedded) Modifier else Modifier.fillMaxSize())
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = if (embedded) 0.dp else 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Header(
-                title = page.title,
-                onBack = if (page == Page.HOME) null else ({ pageName = Page.HOME.name }),
-            )
+            if (embedded && page != Page.HOME) {
+                Text(
+                    text = "← ${page.title}",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { pageName = Page.HOME.name }
+                        .padding(vertical = 4.dp, horizontal = 2.dp),
+                )
+            }
+            when (page) {
+                Page.HOME -> HomePage(
+                    settings = settings,
+                    connected = framework.connected && framework.apiVersion >= ModuleFrameworkState.MIN_SUPPORTED_API,
+                    scope = framework.scope,
+                    embedded = embedded,
+                    onNavigate = { target: Page -> pageName = target.name },
+                    onUpdate = { update(it) },
+                )
+                Page.ALIPAY -> AlipayPage(settings) { update(it) }
+                Page.MIHOME -> MiHomePage(settings) { update(it) }
+                Page.AMAP -> AmapPage(settings) { update(it) }
+                Page.BILIBILI -> BilibiliPage(settings) { update(it) }
+                Page.GESTURE -> GestureHandlePage(settings) { update(it) }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (embedded) {
+        Box(modifier = modifier.fillMaxWidth()) { body() }
+    } else {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .windowInsetsPadding(WindowInsets.systemBars),
             ) {
-                when (page) {
-                    Page.HOME -> HomePage(
-                        settings = settings,
-                        connected = framework.connected && framework.apiVersion >= ModuleFrameworkState.MIN_SUPPORTED_API,
-                        scope = framework.scope,
-                        onNavigate = { target: Page -> pageName = target.name },
-                        onUpdate = { update(it) },
-                    )
-                    Page.ALIPAY -> AlipayPage(settings) { update(it) }
-                    Page.MIHOME -> MiHomePage(settings) { update(it) }
-                    Page.AMAP -> AmapPage(settings) { update(it) }
-                    Page.BILIBILI -> BilibiliPage(settings) { update(it) }
-                    Page.GESTURE -> GestureHandlePage(settings) { update(it) }
-                }
-                Spacer(Modifier.height(24.dp))
+                Header(
+                    title = page.title,
+                    onBack = if (page == Page.HOME) null else ({ pageName = Page.HOME.name }),
+                )
+                body()
             }
         }
     }
@@ -171,6 +204,7 @@ private fun HomePage(
     settings: ModifierSettings,
     connected: Boolean,
     scope: Set<String>,
+    embedded: Boolean,
     onNavigate: (Page) -> Unit,
     onUpdate: (ModifierSettings) -> Unit,
 ) {
@@ -195,15 +229,17 @@ private fun HomePage(
         )
     }
 
-    SectionLabel("导航")
-    Card {
-        NavigationRow(
-            title = "返回主界面",
-            subtitle = "桌面 · 底栏 · 相机 · 壁纸",
-            active = false,
-            inScope = true,
-            onClick = { (context as? android.app.Activity)?.finish() },
-        )
+    if (!embedded) {
+        SectionLabel("导航")
+        Card {
+            NavigationRow(
+                title = "返回主界面",
+                subtitle = "桌面 · 底栏 · 相机 · 壁纸",
+                active = false,
+                inScope = true,
+                onClick = { (context as? android.app.Activity)?.finish() },
+            )
+        }
     }
 
     SectionLabel("目标应用")
