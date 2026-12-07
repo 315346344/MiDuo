@@ -19,7 +19,10 @@ data class SplitThresholds(
     fun encode(): String = "$d1|$d2|$d3|$winMs"
 
     companion object {
-        /** Sole source of truth for [FoldJudge] / [SplitTrigger]. */
-        val DEFAULT = SplitThresholds(d1 = 20f, d2 = 6f, d3 = 90f, winMs = 1_000L)
+        /**
+         * Sole source of truth for [FoldJudge] / [SplitTrigger].
+         * winMs 1.5s: HyperPlus baseline was 1s and felt too strict for a full light-fold gesture.
+         */
+        val DEFAULT = SplitThresholds(d1 = 20f, d2 = 6f, d3 = 90f, winMs = 1_500L)
     }
 }

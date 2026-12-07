@@ -118,6 +118,13 @@ private fun FoldSettingsApp() {
 
     BackHandler(enabled = page != FoldPage.HOME) { pageName = FoldPage.HOME.name }
 
+    // Shared scroll host: reset to top on every page change (otherwise entering a
+    // shorter/taller secondary page keeps the previous offset and lands at the bottom).
+    val scrollState = rememberScrollState()
+    LaunchedEffect(pageName) {
+        scrollState.scrollTo(0)
+    }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
@@ -134,7 +141,7 @@ private fun FoldSettingsApp() {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aritxonly.myhypermodifier.fold18.DefaultGamePackages
+import com.aritxonly.myhypermodifier.fold18.DeviceGate
 import com.aritxonly.myhypermodifier.fold18.FoldPrefs
 import com.aritxonly.myhypermodifier.fold18.FoldPrefsBridge
 import com.aritxonly.myhypermodifier.fold18.FoldPrefsSnapshot
@@ -45,6 +46,7 @@ fun SplitSettingsPage() {
     val context = LocalContext.current
     var snapshot by remember { mutableStateOf(FoldPrefsBridge.load(context)) }
     var draftPackage by remember { mutableStateOf("") }
+    val gateOk = remember { DeviceGate.isXiaomi18Fold() }
 
     fun commit(next: FoldPrefsSnapshot) {
         snapshot = next
@@ -62,7 +64,7 @@ fun SplitSettingsPage() {
                 Text(text = "轻折加分屏", style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "轻微折合时将当前应用分到半屏；默认关闭。",
+                    text = "轻微折合再回弹时将当前应用分到半屏；默认关闭。约 1.5 秒内完成动作。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -73,6 +75,28 @@ fun SplitSettingsPage() {
                     FoldPrefsBridge.writeSplitEnabled(context, enabled)
                     commit(snapshot.copy(splitEnabled = enabled))
                 },
+            )
+        }
+        HorizontalDivider()
+        Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = if (gateOk) {
+                    "设备门控：通过（18 Fold）"
+                } else {
+                    "设备门控：未通过 — 非 18 Fold 不会安装分屏 hook"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (gateOk) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.error
+                },
+            )
+            Text(
+                text = "开启后请强制停止「系统界面」或重启手机；LSPosed 需勾选 com.android.systemui。" +
+                    "日志过滤 MiDuoSplit / MiDuoFold。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

@@ -80,10 +80,11 @@ internal object SplitTrigger {
         Log.i(TAG, "===== SplitTrigger install (enabled=${isEnabled()}) =====")
         runCatching { installHinge(hostCtx) }
             .onFailure { Log.e(TAG, "hinge sensor register failed (swallowed)", it) }
-        if (isEnabled()) {
-            captureOnce(module, classLoader)
-        } else {
-            Log.i(TAG, "split.light_fold_enabled=false — hinge on, no WMShell hooks yet")
+        // Always capture WMShell early — SoSc constructors finish during SystemUI boot.
+        // Waiting until the UI switch turns on often misses them and leaves "no controller".
+        captureOnce(module, classLoader)
+        if (!isEnabled()) {
+            Log.i(TAG, "split.light_fold_enabled=false — hinge+capture ready, triggers observe-only")
         }
         installed = true
         val th = SplitThresholds.DEFAULT
@@ -97,9 +98,14 @@ internal object SplitTrigger {
             Log.i(
                 TAG,
                 "prefs: enabled=${snap.splitEnabled} side=${snap.splitSide} " +
-                    "exempt=${snap.splitExempt.size}",
+                    "exempt=${snap.splitExempt.size} controller=${controller != null} " +
+                    "organizer=${taskOrganizer != null}",
             )
-            if (snap.splitEnabled) {
+            // Retry capture if the first attempt failed or instances are still null.
+            if (!captureDone || controller == null || taskOrganizer == null) {
+                if (!captureDone || controller == null) {
+                    captureDone = false
+                }
                 captureOnce(module, classLoader)
             }
         }.onFailure { Log.w(TAG, "onPrefsChanged failed", it) }
@@ -128,14 +134,15 @@ internal object SplitTrigger {
 
     private fun captureOnce(module: XposedModule, classLoader: ClassLoader?) {
         if (captureDone) return
-        captureDone = true
         val ok = runCatching { installCapture(module, classLoader) }
             .onFailure { Log.e(TAG, "installCapture failed (swallowed)", it) }
             .getOrDefault(false)
-        if (!ok) {
-            Log.w(TAG, "WMShell capture failed — trigger cannot act until SystemUI restart")
-        } else {
+        // Only latch success — a failed first try (classloader race) must be retriable.
+        if (ok) {
+            captureDone = true
             Log.i(TAG, "WMShell capture hooks installed")
+        } else {
+            Log.w(TAG, "WMShell capture failed — will retry on prefs / next enable")
         }
     }
 
@@ -449,21 +456,60 @@ internal object SplitTrigger {
 
     private fun controllerOrNull(): Any? {
         controller?.let { return it }
-        return runCatching {
-            val to = taskOrganizer ?: return null
-            val list = readField(to, "mSplitScreenListener") ?: return null
-            val size = (list.javaClass.getMethod("size").invoke(list) as? Int) ?: return null
-            val get = list.javaClass.getMethod("get", Int::class.javaPrimitiveType)
-            for (i in 0 until size) {
-                val e = runCatching { get.invoke(list, i) }.getOrNull() ?: continue
-                if (e.javaClass.name == CTRL_CLASS) {
-                    controller = e
-                    Log.i(TAG, "dug controller from mSplitScreenListener[$i]")
-                    return e
-                }
+        digControllerFromListeners()?.let { return it }
+        digControllerFromTaskListeners()?.let { return it }
+        return null
+    }
+
+    private fun digControllerFromListeners(): Any? = runCatching {
+        val to = taskOrganizer ?: return null
+        val list = readField(to, "mSplitScreenListener") ?: return null
+        val size = listSize(list) ?: return null
+        for (i in 0 until size) {
+            val e = listGet(list, i) ?: continue
+            if (e.javaClass.name == CTRL_CLASS) {
+                controller = e
+                Log.i(TAG, "dug controller from mSplitScreenListener[$i]")
+                return e
             }
-            null
-        }.getOrNull()
+        }
+        null
+    }.getOrNull()
+
+    private fun digControllerFromTaskListeners(): Any? = runCatching {
+        val to = taskOrganizer ?: return null
+        val arr = readField(to, "mTaskListeners") ?: return null
+        val size = runCatching {
+            arr.javaClass.getMethod("size").invoke(arr) as Int
+        }.getOrDefault(0)
+        val valueAt = runCatching {
+            arr.javaClass.getMethod("valueAt", Int::class.javaPrimitiveType)
+        }.getOrNull() ?: return null
+        for (i in 0 until size) {
+            val v = runCatching { valueAt.invoke(arr, i) }.getOrNull() ?: continue
+            if (v.javaClass.name == CTRL_CLASS) {
+                controller = v
+                Log.i(TAG, "dug controller from mTaskListeners[$i]")
+                return v
+            }
+        }
+        null
+    }.getOrNull()
+
+    private fun listSize(list: Any): Int? = runCatching {
+        list.javaClass.getMethod("size").invoke(list) as? Int
+    }.getOrNull()
+
+    private fun listGet(list: Any, index: Int): Any? {
+        val candidates = listOf(Int::class.javaPrimitiveType, Int::class.java)
+        for (arg in candidates) {
+            if (arg == null) continue
+            val got = runCatching {
+                list.javaClass.getMethod("get", arg).invoke(list, index)
+            }.getOrNull()
+            if (got != null) return got
+        }
+        return null
     }
 
     private fun focusedTaskId(): Int = runCatching {

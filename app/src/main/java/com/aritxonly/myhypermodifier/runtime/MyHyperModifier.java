@@ -69,20 +69,26 @@ public final class MyHyperModifier extends XposedModule {
             return;
         }
 
-        SharedPreferences preferences;
+        SharedPreferences preferences = null;
         try {
             preferences = getRemotePreferences("modifier_settings");
         } catch (Throwable error) {
             Log.w(TAG, "Remote preferences unavailable for " + packageName, error);
-            return;
+            // SystemUI fold hooks can still install with defaults; other packages need prefs.
+            if (!SYSTEM_UI.equals(packageName)) {
+                return;
+            }
         }
-        ModuleSettings.setRemotePreferences(preferences);
+        if (preferences != null) {
+            ModuleSettings.setRemotePreferences(preferences);
+        }
 
         if (SYSTEM_UI.equals(packageName)) {
             // SystemUI needs the saved gesture-handle mode before its first draw callback.
-            ModuleSettings.loadImmediately();
-            // Fold stub is invoked from MyHyperModifier — do not add a second java_init.list entry.
-            // Reuse the already-opened modifier_settings remote prefs for rotation.* / split.*.
+            if (preferences != null) {
+                ModuleSettings.loadImmediately();
+            }
+            // Fold hooks must run even when remote prefs failed (defaults + hinge capture).
             FoldSystemUiEntry.installIfNeeded(this, param.getClassLoader(), preferences);
             scheduleDeferredHandleHooks(param.getClassLoader());
             return;
