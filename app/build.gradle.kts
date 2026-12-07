@@ -12,8 +12,12 @@ android {
         applicationId = "com.insis.miduo.fold18"
         minSdk = 33
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-miduo"
+        versionCode = 2
+        versionName = "0.1.1-miduo"
+
+        // Public Releases feed for in-app update (https://github.com/315346344/MiDuo).
+        buildConfigField("String", "GITHUB_OWNER", "\"315346344\"")
+        buildConfigField("String", "GITHUB_REPO", "\"MiDuo\"")
 
         ndk {
             // The module only hooks ARM64 hosts; shipping x86/x86_64/armeabi-v7a copies of the

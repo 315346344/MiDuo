@@ -1,12 +1,12 @@
 # Mi Duo — GitHub Releases 自动更新（设计）
 
 日期：2026-12-07  
-状态：待用户确认后实现  
+状态：已实现（绑定 `315346344/MiDuo`）  
 范围：`com.insis.miduo.fold18` 设置端检查更新；不改 LSPosed hook 逻辑
 
 ## 目标
 
-绑定一个 **公开** GitHub 仓库的 **Releases**：用户打开 Mi Duo 设置时后台检测；有新版本则 **静默下载 APK**，下载完成后弹出系统安装确认（方案 B）。仓库尚未创建时，代码内使用可改占位 `owner/repo`。
+绑定公开仓库 [315346344/MiDuo](https://github.com/315346344/MiDuo) 的 **Releases**：打开设置时后台检测；有新版本则 **静默下载 APK**，下载完成后弹出系统安装确认（方案 B）。
 
 ## 非目标
 
@@ -23,7 +23,7 @@
 4. **Asset 约定**：最新 Release 的 assets 中取第一个 `*.apk`（若多个，优先文件名匹配 `*miduo*.apk` / `*MiDuo*.apk`，否则取体积最大的 apk）。
 5. **下载**：OkHttp 或 `HttpURLConnection` 流式写入 `context.cacheDir` / `filesDir/updates/`；可用通知「正在下载更新」。失败 Toast，不阻断设置页。
 6. **安装**：`FileProvider` + `ACTION_VIEW` / `ACTION_INSTALL_PACKAGE`；需 `REQUEST_INSTALL_PACKAGES`；未授权时引导打开「安装未知应用」设置页。
-7. **配置**：`BuildConfig` 字段 `GITHUB_OWNER`、`GITHUB_REPO`（占位如 `insis` / `mi-duo-releases`），可在 `app/build.gradle.kts` 一处修改；设置「关于」展示当前绑定仓库。
+7. **配置**：`BuildConfig.GITHUB_OWNER=315346344`、`GITHUB_REPO=MiDuo`（`app/build.gradle.kts`）；设置页「检查更新」与「关于」展示绑定仓库。
 
 ## 发版约定（人工）
 

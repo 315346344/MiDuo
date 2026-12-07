@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.aritxonly.myhypermodifier.SettingsActivity as DockDetailSettingsActivity
 import com.aritxonly.myhypermodifier.fold18.DeviceGate
+import com.aritxonly.myhypermodifier.fold.update.GithubReleaseUpdater
+import com.aritxonly.myhypermodifier.fold.update.UpdateInstaller
+import java.io.File
 
 private enum class FoldPage(val title: String) {
     HOME("Mi Duo"),
@@ -93,6 +97,21 @@ private fun FoldSettingsApp() {
     var pageName by rememberSaveable { mutableStateOf(FoldPage.HOME.name) }
     val page = FoldPage.entries.firstOrNull { it.name == pageName } ?: FoldPage.HOME
     val context = LocalContext.current
+    var updateStatus by remember { mutableStateOf<GithubReleaseUpdater.Status>(GithubReleaseUpdater.Status.Idle) }
+    var pendingApk by remember { mutableStateOf<File?>(null) }
+
+    fun runUpdateCheck(force: Boolean) {
+        GithubReleaseUpdater.checkAsync(context, force) { status ->
+            updateStatus = status
+            if (status is GithubReleaseUpdater.Status.ReadyToInstall) {
+                pendingApk = status.file
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        runUpdateCheck(force = false)
+    }
 
     BackHandler(enabled = page != FoldPage.HOME) { pageName = FoldPage.HOME.name }
 
@@ -118,6 +137,9 @@ private fun FoldSettingsApp() {
             ) {
                 when (page) {
                     FoldPage.HOME -> HomePage(
+                        updateStatus = updateStatus,
+                        pendingApk = pendingApk,
+                        onCheckUpdate = { runUpdateCheck(force = true) },
                         onOpenRotation = { pageName = FoldPage.ROTATION.name },
                         onOpenSplit = { pageName = FoldPage.SPLIT.name },
                         onOpenAbout = { pageName = FoldPage.ABOUT.name },
@@ -129,7 +151,11 @@ private fun FoldSettingsApp() {
                     )
                     FoldPage.ROTATION -> RotationSettingsPage()
                     FoldPage.SPLIT -> SplitSettingsPage()
-                    FoldPage.ABOUT -> AboutPage()
+                    FoldPage.ABOUT -> AboutPage(
+                        updateStatus = updateStatus,
+                        pendingApk = pendingApk,
+                        onCheckUpdate = { runUpdateCheck(force = true) },
+                    )
                 }
                 Spacer(Modifier.height(24.dp))
             }
@@ -180,6 +206,9 @@ private fun Header(title: String, onBack: (() -> Unit)?) {
 
 @Composable
 private fun HomePage(
+    updateStatus: GithubReleaseUpdater.Status,
+    pendingApk: File?,
+    onCheckUpdate: () -> Unit,
     onOpenRotation: () -> Unit,
     onOpenSplit: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -228,12 +257,53 @@ private fun HomePage(
     Card {
         DesktopIconRow()
         HorizontalDivider()
+        UpdateCheckRow(
+            status = updateStatus,
+            pendingApk = pendingApk,
+            onCheckUpdate = onCheckUpdate,
+        )
+        HorizontalDivider()
         NavRow(
             title = "关于",
             subtitle = "版本与说明",
             onClick = onOpenAbout,
         )
     }
+}
+
+@Composable
+private fun UpdateCheckRow(
+    status: GithubReleaseUpdater.Status,
+    pendingApk: File?,
+    onCheckUpdate: () -> Unit,
+) {
+    val context = LocalContext.current
+    val subtitle = when (status) {
+        is GithubReleaseUpdater.Status.Idle -> "绑定 ${GithubReleaseUpdater.repoSlug()}"
+        is GithubReleaseUpdater.Status.Checking -> "正在检查…"
+        is GithubReleaseUpdater.Status.UpToDate -> "已是最新"
+        is GithubReleaseUpdater.Status.Downloading -> "静默下载中 ${status.progress}%"
+        is GithubReleaseUpdater.Status.ReadyToInstall -> "已下载 ${status.tag}，点此安装"
+        is GithubReleaseUpdater.Status.Message -> status.text
+        is GithubReleaseUpdater.Status.Error -> status.text
+    }
+    NavRow(
+        title = "检查更新",
+        subtitle = subtitle,
+        onClick = {
+            val ready = status as? GithubReleaseUpdater.Status.ReadyToInstall
+            val file = ready?.file ?: pendingApk
+            if (file != null && file.exists()) {
+                if (!UpdateInstaller.canInstallPackages(context)) {
+                    UpdateInstaller.openUnknownSourcesSettings(context)
+                } else {
+                    UpdateInstaller.installApk(context, file)
+                }
+            } else {
+                onCheckUpdate()
+            }
+        },
+    )
 }
 
 @Composable
@@ -291,7 +361,11 @@ private fun DesktopIconRow() {
 }
 
 @Composable
-private fun AboutPage() {
+private fun AboutPage(
+    updateStatus: GithubReleaseUpdater.Status,
+    pendingApk: File?,
+    onCheckUpdate: () -> Unit,
+) {
     val context = LocalContext.current
     val packageInfo = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0)
@@ -321,11 +395,25 @@ private fun AboutPage() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
+                "更新源 github.com/${GithubReleaseUpdater.repoSlug()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
                 "面向小米 18 Fold：柔光玻璃底栏 + 半自动旋转 + 轻折分屏。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+
+    SectionLabel("更新")
+    Card {
+        UpdateCheckRow(
+            status = updateStatus,
+            pendingApk = pendingApk,
+            onCheckUpdate = onCheckUpdate,
+        )
     }
 
     SectionLabel("设备门控")
