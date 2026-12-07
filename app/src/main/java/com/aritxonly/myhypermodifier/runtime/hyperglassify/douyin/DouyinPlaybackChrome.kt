@@ -1,7 +1,6 @@
 package com.aritxonly.myhypermodifier
 
 import android.app.Activity
-import android.view.MotionEvent
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
@@ -13,16 +12,14 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
-import kotlin.math.hypot
 
 /**
  * Douyin playback extras. The floating dock is not shown.
- * Chrome clear keeps the on-screen video and conceals feed chrome around it.
- * Triggered by idle timer or pinch-out (mutually exclusive). Touch restores chrome.
- * Status-bar hiding stays on its own switch.
+ * Idle chrome clear keeps the on-screen video or still photo and conceals feed chrome.
+ * Touch restores chrome. Status-bar hiding stays on its own switch.
+ * Pinch-out clear is UI/prefs only for now; no runtime wiring.
  *
- * Black-screen rule: only the on-screen surface is kept, and any view that still
- * contains a surface is left alone. Visibility is pinned; alpha is not.
+ * Black-screen rule: only the on-screen media is kept. Visibility is pinned; alpha is not.
  */
 internal object DouyinPlaybackChrome {
     private const val VISIBILITY_MASK = 0x0000000C
@@ -112,48 +109,16 @@ internal object DouyinPlaybackChrome {
         sessions.removeAll { it.activity.get() === activity || it.activity.get() == null }
     }
 
-    /**
-     * When pinch-clear is on, multi-touch is consumed so Douyin's native zoom does not run.
-     * Returns true if the event must not reach Douyin.
-     */
-    @JvmStatic
-    fun consumeTouch(activity: Activity, event: MotionEvent): Boolean {
-        if (!ModuleSettings.moduleHooksEnabled || !ModuleSettings.douyinPinchClearEnabled) return false
-        if (ModuleSettings.douyinIdleAutoHideEnabled) return false
-        val session = session(activity)
-        return session.onPinchEvent(event)
-    }
-
-    fun onTouch(activity: Activity, event: MotionEvent? = null) {
+    fun onTouch(activity: Activity) {
         val session = sessions.firstOrNull { it.activity.get() === activity } ?: return
-        if (ModuleSettings.douyinPinchClearEnabled && !ModuleSettings.douyinIdleAutoHideEnabled) {
-            // Pinch mode owns multi-touch in consumeTouch; single-finger restore lives there too.
-            if (event != null && event.pointerCount >= 2) return
-            if (event != null && event.actionMasked != MotionEvent.ACTION_DOWN &&
-                event.actionMasked != MotionEvent.ACTION_UP
-            ) {
-                return
-            }
-        }
         session.lastTouchAtMs = android.os.SystemClock.uptimeMillis()
         if (!session.chromeHidden) return
-        // Ignore the fingers that just finished a pinch-out clear.
-        if (session.suppressRevealUntilUp) {
-            if (event == null ||
-                event.actionMasked == MotionEvent.ACTION_UP ||
-                event.actionMasked == MotionEvent.ACTION_CANCEL
-            ) {
-                session.suppressRevealUntilUp = false
-            }
-            return
-        }
         session.chromeHidden = false
         onDockIdleHidden(activity, false)
     }
 
     private fun chromeClearArmed(): Boolean =
-        ModuleSettings.moduleHooksEnabled &&
-            (ModuleSettings.douyinIdleAutoHideEnabled || ModuleSettings.douyinPinchClearEnabled)
+        ModuleSettings.moduleHooksEnabled && ModuleSettings.douyinIdleAutoHideEnabled
 
     private fun session(activity: Activity): Session {
         sessions.firstOrNull { it.activity.get() === activity }?.let { return it }
@@ -166,12 +131,6 @@ internal object DouyinPlaybackChrome {
         var lastTouchAtMs = android.os.SystemClock.uptimeMillis()
         var chromeHidden = false
         var statusApplied: Boolean? = null
-        var suppressRevealUntilUp = false
-        private var pinchTracking = false
-        private var pinchStartSpan = 0f
-        private var pinchStartX = 0f
-        private var pinchStartY = 0f
-        private var pinchTriggered = false
 
         fun start() {
             val host = activity.get() ?: return
@@ -188,85 +147,6 @@ internal object DouyinPlaybackChrome {
             }
         }
 
-        fun onPinchEvent(event: MotionEvent): Boolean {
-            val host = activity.get() ?: return false
-            when (event.actionMasked) {
-                MotionEvent.ACTION_POINTER_DOWN -> {
-                    if (event.pointerCount >= 2) {
-                        pinchTracking = true
-                        pinchTriggered = false
-                        pinchStartSpan = fingerSpan(event)
-                        pinchStartX = fingerMidX(event)
-                        pinchStartY = fingerMidY(event)
-                        return true
-                    }
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!pinchTracking && event.pointerCount >= 2) {
-                        pinchTracking = true
-                        pinchStartSpan = fingerSpan(event)
-                        pinchStartX = fingerMidX(event)
-                        pinchStartY = fingerMidY(event)
-                    }
-                    if (pinchTracking && event.pointerCount >= 2) {
-                        considerPinch(host, event)
-                        return true
-                    }
-                }
-                MotionEvent.ACTION_POINTER_UP -> {
-                    if (event.pointerCount >= 2 && pinchTracking) {
-                        // The lift event still carries both fingers. MOVE is sometimes coalesced away.
-                        considerPinch(host, event)
-                    }
-                    if (pinchTracking && event.pointerCount <= 2) {
-                        pinchTracking = false
-                        return true
-                    }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val tracked = pinchTracking || pinchTriggered
-                    pinchTracking = false
-                    if (tracked) {
-                        suppressRevealUntilUp = pinchTriggered
-                        pinchTriggered = false
-                        return true
-                    }
-                    if (chromeHidden) {
-                        suppressRevealUntilUp = false
-                        chromeHidden = false
-                        onDockIdleHidden(host, false)
-                        return false
-                    }
-                }
-                MotionEvent.ACTION_DOWN -> {
-                    // The pinch's own finger-up must not restore chrome, but the next tap must.
-                    suppressRevealUntilUp = false
-                    if (chromeHidden) {
-                        chromeHidden = false
-                        onDockIdleHidden(host, false)
-                    }
-                }
-            }
-            return false
-        }
-
-        private fun considerPinch(host: Activity, event: MotionEvent) {
-            if (pinchTriggered) return
-            val span = fingerSpan(event)
-            val dragged = hypot(
-                (fingerMidX(event) - pinchStartX).toDouble(),
-                (fingerMidY(event) - pinchStartY).toDouble(),
-            )
-            val spread = pinchStartSpan > 1f && span - pinchStartSpan >= 28f
-            val slide = dragged >= 48.0
-            if (!spread && !slide) return
-            pinchTriggered = true
-            suppressRevealUntilUp = true
-            lastTouchAtMs = android.os.SystemClock.uptimeMillis()
-            chromeHidden = true
-            onDockIdleHidden(host, true)
-        }
-
         override fun run() {
             val host = activity.get() ?: return
             if (!foreground || host.isDestroyed || host.isFinishing) return
@@ -276,35 +156,16 @@ internal object DouyinPlaybackChrome {
                 statusApplied = hideStatus
                 applyStatusBar(host, hideStatus)
             }
-            val idle = enabled && ModuleSettings.douyinIdleAutoHideEnabled &&
-                !ModuleSettings.douyinPinchClearEnabled
+            val idle = enabled && ModuleSettings.douyinIdleAutoHideEnabled
             val next = idle &&
                 android.os.SystemClock.uptimeMillis() - lastTouchAtMs >= 3_000L
-            if (idle) {
-                if (next != chromeHidden || next) {
-                    chromeHidden = next
-                    onDockIdleHidden(host, next)
-                }
-            } else if (chromeHidden && ModuleSettings.douyinPinchClearEnabled) {
-                onDockIdleHidden(host, true)
+            if (next != chromeHidden || next) {
+                chromeHidden = next
+                onDockIdleHidden(host, next)
             }
             host.window?.decorView?.postOnAnimation(this)
         }
     }
-
-    private fun fingerSpan(event: MotionEvent): Float {
-        if (event.pointerCount < 2) return 0f
-        return hypot(
-            (event.getX(0) - event.getX(1)).toDouble(),
-            (event.getY(0) - event.getY(1)).toDouble(),
-        ).toFloat()
-    }
-
-    private fun fingerMidX(event: MotionEvent): Float =
-        if (event.pointerCount < 2) event.x else (event.getX(0) + event.getX(1)) / 2f
-
-    private fun fingerMidY(event: MotionEvent): Float =
-        if (event.pointerCount < 2) event.y else (event.getY(0) + event.getY(1)) / 2f
 
     fun onDockIdleHidden(activity: Activity, hidden: Boolean) {
         val clean = hidden && chromeClearArmed()

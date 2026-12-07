@@ -27,7 +27,7 @@ data class ModifierSettings(
     val douyinFloatingNavigationEnabled: Boolean =
         ModuleDefaultValues.DOUYIN_FLOATING_NAVIGATION_ENABLED,
     val douyinIdleAutoHideEnabled: Boolean = true,
-    /** Pinch-out clear screen; mutually exclusive with [douyinIdleAutoHideEnabled]. */
+    /** Prefs/UI placeholder for pinch-out clear; runtime not wired yet. */
     val douyinPinchClearEnabled: Boolean = false,
     val douyinCollapseDanmakuEnabled: Boolean = false,
     val douyinVideoCropFillEnabled: Boolean = false,
@@ -100,14 +100,7 @@ object ModifierSettingsStore {
             douyinDockWidthFraction = preferences.getFloat(KEY_DOUYIN_DOCK_WIDTH, 1f)
                 .coerceIn(0.7f, 1.3f),
             hiddenDockTabs = decodeHiddenTabs(preferences.getString(KEY_HIDDEN_DOCK_TABS, "")),
-        ).let { loaded ->
-            // Idle timer and pinch-out clear cannot run together.
-            if (loaded.douyinIdleAutoHideEnabled && loaded.douyinPinchClearEnabled) {
-                loaded.copy(douyinPinchClearEnabled = false)
-            } else {
-                loaded
-            }
-        }
+        )
     }
 
     private fun decodeHiddenTabs(raw: String?): Set<String> =
@@ -133,10 +126,7 @@ object ModifierSettingsStore {
             .putFloat(KEY_NAVIGATION_LIFT, value.hyperGlassifyHiddenNavigationLift)
             .putBoolean(KEY_DOUYIN_ENABLED, value.douyinFloatingNavigationEnabled)
             .putBoolean(KEY_DOUYIN_IDLE_HIDE, value.douyinIdleAutoHideEnabled)
-            .putBoolean(
-                KEY_DOUYIN_PINCH_CLEAR,
-                value.douyinPinchClearEnabled && !value.douyinIdleAutoHideEnabled,
-            )
+            .putBoolean(KEY_DOUYIN_PINCH_CLEAR, value.douyinPinchClearEnabled)
             .putBoolean(KEY_DOUYIN_COLLAPSE_DANMAKU, value.douyinCollapseDanmakuEnabled)
             .putBoolean(KEY_DOUYIN_VIDEO_CROP, value.douyinVideoCropFillEnabled)
             .putBoolean(KEY_DOUYIN_HIDE_STATUS, value.douyinHideStatusBarEnabled)
