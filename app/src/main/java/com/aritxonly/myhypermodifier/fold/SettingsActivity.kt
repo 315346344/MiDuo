@@ -53,12 +53,13 @@ import com.aritxonly.myhypermodifier.SettingsActivity as DockDetailSettingsActiv
 private enum class FoldPage(val title: String) {
     HOME("Mi Duo"),
     ROTATION("旋转"),
+    SPLIT("分屏"),
     ABOUT("关于"),
 }
 
 /**
  * Primary module settings entry (LSPosed gear / optional launcher alias).
- * Hosts「旋转」and entries for dock detail / placeholders matching the MIDUO nav shape.
+ * Hosts「旋转」「分屏」and entries for dock detail / placeholders matching the MIDUO nav shape.
  */
 class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,6 +113,7 @@ private fun FoldSettingsApp() {
                 when (page) {
                     FoldPage.HOME -> HomePage(
                         onOpenRotation = { pageName = FoldPage.ROTATION.name },
+                        onOpenSplit = { pageName = FoldPage.SPLIT.name },
                         onOpenAbout = { pageName = FoldPage.ABOUT.name },
                         onOpenDockDetail = {
                             context.startActivity(
@@ -120,6 +122,7 @@ private fun FoldSettingsApp() {
                         },
                     )
                     FoldPage.ROTATION -> RotationSettingsPage()
+                    FoldPage.SPLIT -> SplitSettingsPage()
                     FoldPage.ABOUT -> AboutPage()
                 }
                 Spacer(Modifier.height(24.dp))
@@ -161,7 +164,7 @@ private fun Header(title: String, onBack: (() -> Unit)?) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "桌面 · 底栏 · 相机 · 壁纸 · 旋转",
+                text = "桌面 · 底栏 · 相机 · 壁纸 · 旋转 · 分屏",
                 color = ComposeColor.White.copy(alpha = 0.78f),
                 fontSize = 12.sp,
             )
@@ -172,6 +175,7 @@ private fun Header(title: String, onBack: (() -> Unit)?) {
 @Composable
 private fun HomePage(
     onOpenRotation: () -> Unit,
+    onOpenSplit: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenDockDetail: () -> Unit,
 ) {
@@ -206,6 +210,12 @@ private fun HomePage(
             subtitle = "半自动 / 系统自动旋转 / 不干预名单",
             onClick = onOpenRotation,
         )
+        HorizontalDivider()
+        NavRow(
+            title = "分屏",
+            subtitle = "轻折分屏 / 应用位置 / 不分屏名单",
+            onClick = onOpenSplit,
+        )
     }
 
     SectionLabel("其他")
@@ -224,12 +234,12 @@ private fun AboutPage() {
         Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Mi Duo", style = MaterialTheme.typography.titleMedium)
             Text(
-                "面向小米 18 Fold 的 LSPosed 模块：柔光玻璃底栏 + 半自动旋转。",
+                "面向小米 18 Fold 的 LSPosed 模块：柔光玻璃底栏 + 半自动旋转 + 轻折分屏。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "旋转偏好写入 modifier_settings（rotation.*），并镜像到 LSPosed remote prefs。",
+                "旋转 / 分屏偏好写入 modifier_settings（rotation.* / split.*），并镜像到 LSPosed remote prefs。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

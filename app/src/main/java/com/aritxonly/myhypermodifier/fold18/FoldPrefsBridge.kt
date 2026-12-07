@@ -53,4 +53,27 @@ object FoldPrefsBridge {
     fun restoreDefaultRotationExempt(context: Context) {
         writeRotationExempt(context, DefaultGamePackages.LIST)
     }
+
+    @JvmStatic
+    fun writeSplitEnabled(context: Context, enabled: Boolean) {
+        FoldPrefs.writeSplitEnabled(preferences(context), enabled)
+        ModifierSettingsStore.pushToRemote(context)
+    }
+
+    @JvmStatic
+    fun writeSplitSide(context: Context, side: String) {
+        FoldPrefs.writeSplitSide(preferences(context), side)
+        ModifierSettingsStore.pushToRemote(context)
+    }
+
+    @JvmStatic
+    fun writeSplitExempt(context: Context, packages: Collection<String>) {
+        FoldPrefs.writeSplitExempt(preferences(context), packages)
+        ModifierSettingsStore.pushToRemote(context)
+    }
+
+    @JvmStatic
+    fun restoreDefaultSplitExempt(context: Context) {
+        writeSplitExempt(context, DefaultGamePackages.LIST)
+    }
 }
