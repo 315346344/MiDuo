@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -49,8 +50,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -66,24 +73,23 @@ import java.io.File
 private enum class FoldPage(
     val title: String,
     val railLabel: String,
-    val glyph: String,
 ) {
-    DOCK("DUO 适配列表", "底栏", "▦"),
-    DESKTOP("桌面", "桌面", "▣"),
-    ROTATION("旋转", "旋转", "↻"),
-    SPLIT("分屏", "分屏", "⧉"),
-    ABOUT("关于", "关于", "ⓘ"),
+    DOCK("DUO 适配列表", "底栏"),
+    DESKTOP("桌面", "桌面"),
+    ROTATION("旋转", "旋转"),
+    SPLIT("分屏", "分屏"),
+    ABOUT("关于", "关于"),
 }
 
-private val DuoBgLight = ComposeColor(0xFFF4F4F5)
+private val DuoBgLight = ComposeColor(0xFFF5F5F6)
 private val DuoBgDark = ComposeColor(0xFF121418)
 private val DuoRailPillLight = ComposeColor(0xFFFFFFFF)
 private val DuoRailPillDark = ComposeColor(0xFF1C1F26)
-private val DuoRailActiveLight = ComposeColor(0xFF1A1A1A)
-private val DuoRailActiveDark = ComposeColor(0xFFF2F2F2)
-private val DuoRailIdleLight = ComposeColor(0xFF8E95A3)
-private val DuoRailIdleDark = ComposeColor(0xFF9AA3B2)
-private val DuoRailShadow = ComposeColor(0x33000000)
+private val DuoRailActiveLight = ComposeColor(0xFF111111)
+private val DuoRailActiveDark = ComposeColor(0xFFF5F5F5)
+private val DuoRailIdleLight = ComposeColor(0xFF9A9AA0)
+private val DuoRailIdleDark = ComposeColor(0xFFA0A6B0)
+private val DuoRailShadow = ComposeColor(0x28000000)
 
 /**
  * Primary module settings entry (LSPosed gear / optional launcher alias).
@@ -145,15 +151,15 @@ private fun FoldSettingsApp() {
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.systemBars)
-                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(start = 16.dp, end = 14.dp, top = 8.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.Bottom,
         ) {
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .verticalScroll(scrollState)
-                    .padding(end = 12.dp, bottom = 16.dp),
+                    .padding(end = 14.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
@@ -184,6 +190,10 @@ private fun FoldSettingsApp() {
     }
 }
 
+/**
+ * Vertical floating dock modeled on the cover-screen pill:
+ * white capsule + soft shadow, thin stroke icons, selected = solid black circle / white glyph.
+ */
 @Composable
 private fun RightRail(
     selected: FoldPage,
@@ -194,47 +204,50 @@ private fun RightRail(
     val activeBg = if (dark) DuoRailActiveDark else DuoRailActiveLight
     val activeFg = if (dark) DuoRailActiveLight else ComposeColor.White
     val idleFg = if (dark) DuoRailIdleDark else DuoRailIdleLight
-    val shape = RoundedCornerShape(36.dp)
+    val shape = RoundedCornerShape(32.dp)
+    val density = LocalDensity.current
+    val stroke = with(density) { 1.6.dp.toPx() }
 
     Column(
         modifier = Modifier
             .shadow(
-                elevation = 14.dp,
+                elevation = 18.dp,
                 shape = shape,
+                clip = false,
                 ambientColor = DuoRailShadow,
                 spotColor = DuoRailShadow,
             )
             .clip(shape)
             .background(pill)
-            .padding(vertical = 16.dp, horizontal = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         FoldPage.entries.forEach { item ->
             val active = item == selected
             Column(
                 modifier = Modifier
-                    .width(48.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .width(52.dp)
+                    .clip(RoundedCornerShape(20.dp))
                     .clickable { onSelect(item) }
-                    .padding(vertical = 2.dp),
+                    .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .background(if (active) activeBg else ComposeColor.Transparent),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = item.glyph,
-                        fontSize = 15.sp,
+                    RailGlyph(
+                        page = item,
                         color = if (active) activeFg else idleFg,
-                        textAlign = TextAlign.Center,
+                        strokeWidth = stroke,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = item.railLabel,
                     fontSize = 9.sp,
@@ -242,6 +255,91 @@ private fun RightRail(
                     color = if (active) activeBg else idleFg,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RailGlyph(
+    page: FoldPage,
+    color: ComposeColor,
+    strokeWidth: Float,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+        val w = size.width
+        val h = size.height
+        when (page) {
+            FoldPage.DOCK -> {
+                // 2x2 grid
+                val gap = w * 0.16f
+                val cell = (w - gap) / 2f
+                val r = CornerRadius(cell * 0.22f, cell * 0.22f)
+                drawRoundRect(color, Offset(0f, 0f), Size(cell, cell), r, style = stroke)
+                drawRoundRect(color, Offset(cell + gap, 0f), Size(cell, cell), r, style = stroke)
+                drawRoundRect(color, Offset(0f, cell + gap), Size(cell, cell), r, style = stroke)
+                drawRoundRect(color, Offset(cell + gap, cell + gap), Size(cell, cell), r, style = stroke)
+            }
+            FoldPage.DESKTOP -> {
+                // monitor
+                val frame = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                drawRoundRect(
+                    color,
+                    Offset(w * 0.08f, h * 0.08f),
+                    Size(w * 0.84f, h * 0.58f),
+                    CornerRadius(w * 0.08f, w * 0.08f),
+                    style = frame,
+                )
+                drawLine(color, Offset(w * 0.38f, h * 0.72f), Offset(w * 0.62f, h * 0.72f), strokeWidth, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.5f, h * 0.66f), Offset(w * 0.5f, h * 0.72f), strokeWidth, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.28f, h * 0.86f), Offset(w * 0.72f, h * 0.86f), strokeWidth, StrokeCap.Round)
+            }
+            FoldPage.ROTATION -> {
+                // circular arrows
+                drawArc(
+                    color = color,
+                    startAngle = -40f,
+                    sweepAngle = 250f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.12f, h * 0.12f),
+                    size = Size(w * 0.76f, h * 0.76f),
+                    style = stroke,
+                )
+                val tip = Offset(w * 0.78f, h * 0.22f)
+                drawLine(color, tip, Offset(tip.x - w * 0.16f, tip.y), strokeWidth, StrokeCap.Round)
+                drawLine(color, tip, Offset(tip.x, tip.y + h * 0.16f), strokeWidth, StrokeCap.Round)
+            }
+            FoldPage.SPLIT -> {
+                // two overlapping rounded rects
+                val r = CornerRadius(w * 0.12f, w * 0.12f)
+                drawRoundRect(
+                    color,
+                    Offset(w * 0.08f, h * 0.18f),
+                    Size(w * 0.48f, h * 0.64f),
+                    r,
+                    style = stroke,
+                )
+                drawRoundRect(
+                    color,
+                    Offset(w * 0.44f, h * 0.18f),
+                    Size(w * 0.48f, h * 0.64f),
+                    r,
+                    style = stroke,
+                )
+            }
+            FoldPage.ABOUT -> {
+                // info circle + i
+                drawCircle(color, radius = w * 0.42f, center = Offset(w / 2f, h / 2f), style = stroke)
+                drawCircle(color, radius = strokeWidth * 0.9f, center = Offset(w / 2f, h * 0.32f))
+                drawLine(
+                    color,
+                    Offset(w / 2f, h * 0.46f),
+                    Offset(w / 2f, h * 0.72f),
+                    strokeWidth * 1.15f,
+                    StrokeCap.Round,
                 )
             }
         }

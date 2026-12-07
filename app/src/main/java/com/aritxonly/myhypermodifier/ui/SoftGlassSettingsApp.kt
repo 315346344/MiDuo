@@ -57,6 +57,13 @@ private enum class Page(val title: String) {
     MIHOME("米家"),
     AMAP("高德地图"),
     BILIBILI("哔哩哔哩"),
+    TAOBAO("淘宝"),
+    JINGDONG("京东"),
+    QQ("QQ"),
+    QQ_MUSIC("QQ 音乐"),
+    XIAOHONGSHU("小红书"),
+    WEIBO("微博"),
+    DOUYIN("抖音"),
     GESTURE("手势提示线"),
 }
 
@@ -131,6 +138,48 @@ private fun SoftGlassSettingsContent(
                 Page.MIHOME -> MiHomePage(settings) { update(it) }
                 Page.AMAP -> AmapPage(settings) { update(it) }
                 Page.BILIBILI -> BilibiliPage(settings) { update(it) }
+                Page.TAOBAO -> SimpleDockAppPage(
+                    title = "淘宝",
+                    subtitle = "替换淘宝底栏为柔光胶囊",
+                    checked = settings.taobaoFloatingNavigationEnabled,
+                    onCheckedChange = { update(settings.copy(taobaoFloatingNavigationEnabled = it)) },
+                )
+                Page.JINGDONG -> SimpleDockAppPage(
+                    title = "京东",
+                    subtitle = "替换京东底栏为柔光胶囊",
+                    checked = settings.jingdongFloatingNavigationEnabled,
+                    onCheckedChange = { update(settings.copy(jingdongFloatingNavigationEnabled = it)) },
+                )
+                Page.QQ -> SimpleDockAppPage(
+                    title = "QQ",
+                    subtitle = "替换 QQ 底栏为柔光胶囊",
+                    checked = settings.qqFloatingNavigationEnabled,
+                    onCheckedChange = { update(settings.copy(qqFloatingNavigationEnabled = it)) },
+                )
+                Page.QQ_MUSIC -> SimpleDockAppPage(
+                    title = "QQ 音乐",
+                    subtitle = "替换 QQ 音乐底栏为柔光胶囊",
+                    checked = settings.qqMusicFloatingNavigationEnabled,
+                    onCheckedChange = { update(settings.copy(qqMusicFloatingNavigationEnabled = it)) },
+                )
+                Page.XIAOHONGSHU -> SimpleDockAppPage(
+                    title = "小红书",
+                    subtitle = "替换小红书底栏为柔光胶囊",
+                    checked = settings.xiaohongshuFloatingNavigationEnabled,
+                    onCheckedChange = { update(settings.copy(xiaohongshuFloatingNavigationEnabled = it)) },
+                )
+                Page.WEIBO -> SimpleDockAppPage(
+                    title = "微博",
+                    subtitle = "替换微博底栏为柔光胶囊",
+                    checked = settings.weiboFloatingNavigationEnabled,
+                    onCheckedChange = { update(settings.copy(weiboFloatingNavigationEnabled = it)) },
+                )
+                Page.DOUYIN -> SimpleDockAppPage(
+                    title = "抖音",
+                    subtitle = "替换抖音底栏为柔光胶囊",
+                    checked = settings.douyinFloatingNavigationEnabled,
+                    onCheckedChange = { update(settings.copy(douyinFloatingNavigationEnabled = it)) },
+                )
                 Page.GESTURE -> GestureHandlePage(settings) { update(it) }
             }
             Spacer(Modifier.height(24.dp))
@@ -280,53 +329,60 @@ private fun HomePage(
 
     SectionLabel("更多应用")
     Card {
-        SwitchRow(
+        NavigationRow(
             title = "淘宝",
-            subtitle = scopeHint("com.taobao.taobao" in scope),
-            checked = settings.taobaoFloatingNavigationEnabled,
-            onCheckedChange = { onUpdate(settings.copy(taobaoFloatingNavigationEnabled = it)) },
+            subtitle = dockSubtitle(settings.taobaoFloatingNavigationEnabled, "com.taobao.taobao" in scope),
+            active = settings.taobaoFloatingNavigationEnabled,
+            inScope = "com.taobao.taobao" in scope,
+            onClick = { onNavigate(Page.TAOBAO) },
         )
         HorizontalDivider()
-        SwitchRow(
+        NavigationRow(
             title = "京东",
-            subtitle = scopeHint("com.jingdong.app.mall" in scope),
-            checked = settings.jingdongFloatingNavigationEnabled,
-            onCheckedChange = { onUpdate(settings.copy(jingdongFloatingNavigationEnabled = it)) },
+            subtitle = dockSubtitle(settings.jingdongFloatingNavigationEnabled, "com.jingdong.app.mall" in scope),
+            active = settings.jingdongFloatingNavigationEnabled,
+            inScope = "com.jingdong.app.mall" in scope,
+            onClick = { onNavigate(Page.JINGDONG) },
         )
         HorizontalDivider()
-        SwitchRow(
+        NavigationRow(
             title = "QQ",
-            subtitle = scopeHint("com.tencent.mobileqq" in scope),
-            checked = settings.qqFloatingNavigationEnabled,
-            onCheckedChange = { onUpdate(settings.copy(qqFloatingNavigationEnabled = it)) },
+            subtitle = dockSubtitle(settings.qqFloatingNavigationEnabled, "com.tencent.mobileqq" in scope),
+            active = settings.qqFloatingNavigationEnabled,
+            inScope = "com.tencent.mobileqq" in scope,
+            onClick = { onNavigate(Page.QQ) },
         )
         HorizontalDivider()
-        SwitchRow(
+        NavigationRow(
             title = "QQ 音乐",
-            subtitle = scopeHint("com.tencent.qqmusic" in scope),
-            checked = settings.qqMusicFloatingNavigationEnabled,
-            onCheckedChange = { onUpdate(settings.copy(qqMusicFloatingNavigationEnabled = it)) },
+            subtitle = dockSubtitle(settings.qqMusicFloatingNavigationEnabled, "com.tencent.qqmusic" in scope),
+            active = settings.qqMusicFloatingNavigationEnabled,
+            inScope = "com.tencent.qqmusic" in scope,
+            onClick = { onNavigate(Page.QQ_MUSIC) },
         )
         HorizontalDivider()
-        SwitchRow(
+        NavigationRow(
             title = "小红书",
-            subtitle = scopeHint("com.xingin.xhs" in scope),
-            checked = settings.xiaohongshuFloatingNavigationEnabled,
-            onCheckedChange = { onUpdate(settings.copy(xiaohongshuFloatingNavigationEnabled = it)) },
+            subtitle = dockSubtitle(settings.xiaohongshuFloatingNavigationEnabled, "com.xingin.xhs" in scope),
+            active = settings.xiaohongshuFloatingNavigationEnabled,
+            inScope = "com.xingin.xhs" in scope,
+            onClick = { onNavigate(Page.XIAOHONGSHU) },
         )
         HorizontalDivider()
-        SwitchRow(
+        NavigationRow(
             title = "微博",
-            subtitle = scopeHint("com.sina.weibo" in scope),
-            checked = settings.weiboFloatingNavigationEnabled,
-            onCheckedChange = { onUpdate(settings.copy(weiboFloatingNavigationEnabled = it)) },
+            subtitle = dockSubtitle(settings.weiboFloatingNavigationEnabled, "com.sina.weibo" in scope),
+            active = settings.weiboFloatingNavigationEnabled,
+            inScope = "com.sina.weibo" in scope,
+            onClick = { onNavigate(Page.WEIBO) },
         )
         HorizontalDivider()
-        SwitchRow(
+        NavigationRow(
             title = "抖音",
-            subtitle = scopeHint("com.ss.android.ugc.aweme" in scope),
-            checked = settings.douyinFloatingNavigationEnabled,
-            onCheckedChange = { onUpdate(settings.copy(douyinFloatingNavigationEnabled = it)) },
+            subtitle = dockSubtitle(settings.douyinFloatingNavigationEnabled, "com.ss.android.ugc.aweme" in scope),
+            active = settings.douyinFloatingNavigationEnabled,
+            inScope = "com.ss.android.ugc.aweme" in scope,
+            onClick = { onNavigate(Page.DOUYIN) },
         )
     }
 
@@ -351,8 +407,29 @@ private fun HomePage(
     }
 }
 
-private fun scopeHint(inScope: Boolean): String =
-    if (inScope) "柔光底栏开关" else "未授权作用域 · 仍可改开关"
+private fun dockSubtitle(enabled: Boolean, inScope: Boolean): String = when {
+    !inScope -> "未授权作用域"
+    enabled -> "柔光底栏已启用"
+    else -> "已关闭"
+}
+
+@Composable
+private fun SimpleDockAppPage(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Card {
+        SwitchRow(
+            title = "柔光玻璃底栏",
+            subtitle = subtitle,
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
+    }
+    Hint("与支付宝 / 米家等同一套注入；改完后需重启 $title（或在 LSPosed 中重启作用域）。")
+}
 
 @Composable
 private fun AlipayPage(settings: ModifierSettings, onUpdate: (ModifierSettings) -> Unit) {
