@@ -1,6 +1,8 @@
 package com.aritxonly.myhypermodifier.fold
 
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
@@ -30,12 +32,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -222,10 +226,66 @@ private fun HomePage(
 
     SectionLabel("其他")
     Card {
+        DesktopIconRow()
+        HorizontalDivider()
         NavRow(
             title = "关于",
             subtitle = "版本与说明",
             onClick = onOpenAbout,
+        )
+    }
+}
+
+@Composable
+private fun DesktopIconRow() {
+    val context = LocalContext.current
+    val launcher = remember {
+        ComponentName(context, "com.aritxonly.myhypermodifier.fold.Launcher")
+    }
+    fun readEnabled(): Boolean {
+        return try {
+            val state = context.packageManager.getComponentEnabledSetting(launcher)
+            when (state) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED -> false
+                else -> true // manifest default is enabled=true
+            }
+        } catch (_: Throwable) {
+            true
+        }
+    }
+    var enabled by remember { mutableStateOf(readEnabled()) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("显示桌面图标", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "关闭后桌面找不到 Mi Duo，仍可从 LSPosed 齿轮进入",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = enabled,
+            onCheckedChange = { next ->
+                val newState = if (next) {
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                } else {
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                }
+                runCatching {
+                    context.packageManager.setComponentEnabledSetting(
+                        launcher,
+                        newState,
+                        PackageManager.DONT_KILL_APP,
+                    )
+                    enabled = next
+                }
+            },
         )
     }
 }

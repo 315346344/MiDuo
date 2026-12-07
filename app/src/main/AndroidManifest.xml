@@ -41,13 +41,13 @@
             android:exported="false"
             android:label="@string/app_name" />
 
-        <!-- 原 FOLD 的桌面图标别名，默认关闭；开关就在上面那个设置页里 -->
+        <!-- 桌面图标别名：默认开启，便于找到 Mi Duo；设置页可再隐藏 -->
         <activity-alias
             android:name=".fold.Launcher"
             android:targetActivity=".fold.SettingsActivity"
             android:label="@string/app_name"
             android:exported="true"
-            android:enabled="false">
+            android:enabled="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
