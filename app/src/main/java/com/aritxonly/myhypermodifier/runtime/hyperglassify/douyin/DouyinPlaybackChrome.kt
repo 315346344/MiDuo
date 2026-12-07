@@ -7,6 +7,7 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.widget.ImageView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -39,6 +40,8 @@ internal object DouyinPlaybackChrome {
     private var lastWalkAtMs = 0L
     private var reportedMiss = false
     private val sessions = java.util.concurrent.CopyOnWriteArrayList<Session>()
+    /** Views that are the current picture or player. Their ancestor chains stay visible. */
+    private var protectedMedia: List<View> = emptyList()
 
     init {
         ModuleSettings.onChanged {
@@ -329,8 +332,7 @@ internal object DouyinPlaybackChrome {
             return
         }
         found.forEach { view ->
-            val root = view.rootView
-            if (!containsPlayingSurface(view, root.width, root.height)) conceal(view)
+            if (!protectsMedia(view)) conceal(view)
         }
     }
 
@@ -342,31 +344,36 @@ internal object DouyinPlaybackChrome {
             val screenW = decor.width
             val screenH = decor.height
             if (screenW <= 0 || screenH <= 0) return
-            val video = onScreenVideo(decor, screenW, screenH)
-            if (video == null) {
-                // No trusted surface this pass. Keep prior chrome state; never expand conceal blind.
+            val media = onScreenMedia(decor, screenW, screenH)
+            if (media.isEmpty()) {
+                // No trusted picture or player this pass. Keep prior chrome state.
                 releaseUnsafeConcealed(null)
                 return
             }
+            protectedMedia = media
             val keep = HashSet<View>()
-            var current: View? = video
-            while (current != null) {
-                keep.add(current)
-                current = current.parent as? View
+            for (item in media) {
+                var current: View? = item
+                while (current != null) {
+                    keep.add(current)
+                    current = current.parent as? View
+                }
             }
             releaseUnsafeConcealed(keep)
-            // Hide every sibling of the playing surface, from the player up to the decor.
-            // Skip any branch that still holds a surface so a neighbor page cannot black out this one.
-            var node: View? = video
-            while (node != null && node !== decor) {
-                val parent = node.parent as? ViewGroup ?: break
-                for (index in 0 until parent.childCount) {
-                    val child = parent.getChildAt(index)
-                    if (child === node || child.visibility == View.GONE) continue
-                    if (containsPlayingSurface(child, screenW, screenH)) continue
-                    conceal(child)
+            // Hide siblings of every kept picture/player, up to the decor.
+            // A branch that still holds one of them is left alone.
+            for (item in media) {
+                var node: View? = item
+                while (node != null && node !== decor) {
+                    val parent = node.parent as? ViewGroup ?: break
+                    for (index in 0 until parent.childCount) {
+                        val child = parent.getChildAt(index)
+                        if (child === node || child.visibility == View.GONE) continue
+                        if (protectsMedia(child)) continue
+                        conceal(child)
+                    }
+                    node = parent
                 }
-                node = parent
             }
         }
         reassert()
@@ -377,8 +384,7 @@ internal object DouyinPlaybackChrome {
     private fun releaseUnsafeConcealed(keep: Set<View>?) {
         val snapshot = concealed.entries.toList()
         snapshot.forEach { (view, saved) ->
-            val unsafe = (keep != null && view in keep) ||
-                containsPlayingSurface(view, view.rootView.width, view.rootView.height)
+            val unsafe = (keep != null && view in keep) || protectsMedia(view)
             if (!unsafe) return@forEach
             restoring = true
             try {
@@ -395,7 +401,7 @@ internal object DouyinPlaybackChrome {
     }
 
     private fun conceal(view: View) {
-        if (containsPlayingSurface(view, view.rootView.width, view.rootView.height)) return
+        if (protectsMedia(view)) return
         if (!concealed.containsKey(view)) concealed[view] = Saved(view.visibility, view.alpha)
         holdHidden = true
         if (view.visibility != View.INVISIBLE) view.visibility = View.INVISIBLE
@@ -404,7 +410,7 @@ internal object DouyinPlaybackChrome {
     private fun reassert() {
         concealed.entries.toList().forEach { (view, _) ->
             if (!view.isAttachedToWindow) return@forEach
-            if (containsPlayingSurface(view, view.rootView.width, view.rootView.height)) {
+            if (protectsMedia(view)) {
                 releaseUnsafeConcealed(setOf(view))
                 return@forEach
             }
@@ -419,6 +425,7 @@ internal object DouyinPlaybackChrome {
         try {
             val snapshot = concealed.entries.toList()
             concealed.clear()
+            protectedMedia = emptyList()
             holdHidden = false
             snapshot.forEach { (view, saved) ->
                 if (!view.isAttachedToWindow) return@forEach
@@ -454,66 +461,126 @@ internal object DouyinPlaybackChrome {
     }
 
     /**
-     * The surface actually inside this window. Compare against the decor's screen rect:
-     * a fold half-screen is not at (0, 0), so `0..decor.width` drops the real video.
+     * Video and animated photos use a surface. A still photo is a large ImageView and often
+     * has no surface; keeping only the surface then hides the picture and leaves black.
+     * When a still is drawn above the player, keep the still. Otherwise keep the player
+     * so a video poster does not cover playback.
      */
-    private fun onScreenVideo(decor: View, screenW: Int, screenH: Int): View? {
-        val found = ArrayList<View>(4)
-        collectVideos(decor, screenW, screenH, found)
-        if (found.isEmpty()) return null
+    private fun onScreenMedia(decor: View, screenW: Int, screenH: Int): List<View> {
+        val surfaces = ArrayList<View>(4)
+        val images = ArrayList<View>(4)
+        collectMedia(decor, screenW, screenH, surfaces, images)
+        val shownSurfaces = onScreen(decor, surfaces)
+        val shownImages = onScreen(decor, images)
+        if (shownImages.isEmpty()) return closest(decor, shownSurfaces)?.let { listOf(it) }.orEmpty()
+        if (shownSurfaces.isEmpty()) return closest(decor, shownImages)?.let { listOf(it) }.orEmpty()
+        val photoOnTop = shownImages.any { image ->
+            shownSurfaces.all { surface -> isDrawnAbove(image, surface) }
+        }
+        val chosen = if (photoOnTop) shownImages else shownSurfaces
+        return closest(decor, chosen)?.let { listOf(it) }.orEmpty()
+    }
+
+    private fun onScreen(decor: View, views: List<View>): List<View> {
+        if (views.isEmpty()) return emptyList()
         val origin = IntArray(2)
         decor.getLocationOnScreen(origin)
         val left = origin[0]
         val top = origin[1]
         val right = left + decor.width
         val bottom = top + decor.height
-        val midX = (left + right) / 2
-        val midY = (top + bottom) / 2
         val location = IntArray(2)
-        return found
-            .filter { view ->
-                view.getLocationOnScreen(location)
-                val cx = location[0] + view.width / 2
-                val cy = location[1] + view.height / 2
-                view.isShown && view.alpha > 0.4f &&
-                    cx in left..right && cy in top..bottom
-            }
-            .minByOrNull { view ->
-                view.getLocationOnScreen(location)
-                val cx = location[0] + view.width / 2
-                val cy = location[1] + view.height / 2
-                val dx = cx - midX
-                val dy = cy - midY
-                dx * dx + dy * dy
-            }
+        return views.filter { view ->
+            view.getLocationOnScreen(location)
+            val cx = location[0] + view.width / 2
+            val cy = location[1] + view.height / 2
+            view.isShown && view.alpha > 0.4f && cx in left..right && cy in top..bottom
+        }
     }
 
-    private fun collectVideos(view: View, screenW: Int, screenH: Int, out: MutableList<View>) {
-        if (view is TextureView || view is SurfaceView) {
-            if (view.isAttachedToWindow &&
-                view.width > screenW * 0.30f &&
-                view.height > screenH * 0.40f
-            ) {
-                out.add(view)
+    private fun closest(decor: View, views: List<View>): View? {
+        if (views.isEmpty()) return null
+        val origin = IntArray(2)
+        decor.getLocationOnScreen(origin)
+        val midX = origin[0] + decor.width / 2
+        val midY = origin[1] + decor.height / 2
+        val location = IntArray(2)
+        return views.minByOrNull { view ->
+            view.getLocationOnScreen(location)
+            val dx = location[0] + view.width / 2 - midX
+            val dy = location[1] + view.height / 2 - midY
+            dx * dx + dy * dy
+        }
+    }
+
+    private fun collectMedia(
+        view: View,
+        screenW: Int,
+        screenH: Int,
+        surfaces: MutableList<View>,
+        images: MutableList<View>,
+    ) {
+        if (!view.isAttachedToWindow) return
+        val wide = view.width > screenW * 0.40f
+        val tall = view.height > screenH * 0.28f
+        when (view) {
+            is TextureView, is SurfaceView -> {
+                if (view.width > screenW * 0.30f && view.height > screenH * 0.40f) surfaces.add(view)
+                return
             }
-            return
+            is ImageView -> {
+                if (wide && tall) images.add(view)
+                return
+            }
         }
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) {
-                collectVideos(view.getChildAt(index), screenW, screenH, out)
+                collectMedia(view.getChildAt(index), screenW, screenH, surfaces, images)
             }
         }
     }
 
-    /** A tiny icon texture must not protect a whole chrome panel from being hidden. */
-    private fun containsPlayingSurface(view: View, screenW: Int, screenH: Int): Boolean {
-        if (screenW <= 0 || screenH <= 0) return false
-        if (view is TextureView || view is SurfaceView) {
-            return view.width > screenW * 0.30f && view.height > screenH * 0.40f
+    /** True when [above] is painted after [below] under their nearest common parent. */
+    private fun isDrawnAbove(above: View, below: View): Boolean {
+        val aboveChain = ArrayList<View>(8)
+        val belowChain = ArrayList<View>(8)
+        var current: View? = above
+        while (current != null) {
+            aboveChain.add(current)
+            current = current.parent as? View
         }
+        current = below
+        while (current != null) {
+            belowChain.add(current)
+            current = current.parent as? View
+        }
+        var shared: View? = null
+        var aboveChild: View? = null
+        var belowChild: View? = null
+        for (candidate in aboveChain) {
+            val index = belowChain.indexOf(candidate)
+            if (index < 0) continue
+            shared = candidate
+            val aboveIndex = aboveChain.indexOf(candidate)
+            aboveChild = if (aboveIndex > 0) aboveChain[aboveIndex - 1] else null
+            belowChild = if (index > 0) belowChain[index - 1] else null
+            break
+        }
+        val parent = shared as? ViewGroup ?: return false
+        if (aboveChild == null || belowChild == null) return aboveChild != null
+        val aboveElevation = aboveChild.elevation
+        val belowElevation = belowChild.elevation
+        if (aboveElevation != belowElevation) return aboveElevation > belowElevation
+        return parent.indexOfChild(aboveChild) > parent.indexOfChild(belowChild)
+    }
+
+    private fun protectsMedia(view: View): Boolean {
+        val media = protectedMedia
+        if (media.isEmpty()) return false
+        if (view in media) return true
         if (view !is ViewGroup) return false
         for (index in 0 until view.childCount) {
-            if (containsPlayingSurface(view.getChildAt(index), screenW, screenH)) return true
+            if (protectsMedia(view.getChildAt(index))) return true
         }
         return false
     }
