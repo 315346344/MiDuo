@@ -87,9 +87,41 @@ internal object SplitTrigger {
             Log.i(TAG, "split.light_fold_enabled=false — hinge+capture ready, triggers observe-only")
         }
         installed = true
+        scheduleControllerDigRetries(hostCtx)
         val th = SplitThresholds.DEFAULT
         Log.i(TAG, "thresholds ${th.encode()} (A0 window ${FoldJudge.A0_WINDOW_MS}ms)")
         Log.i(TAG, "===== SplitTrigger install done =====")
+    }
+
+    /**
+     * Constructors often finish before we hook; organizer runtime hooks only fire on task churn.
+     * Poll dig paths for a short window so light-fold can work without waiting for a random task event.
+     */
+    private fun scheduleControllerDigRetries(hostCtx: Context) {
+        val h = Handler(hostCtx.mainLooper)
+        var attempt = 0
+        val maxAttempts = 15
+        val tick = object : Runnable {
+            override fun run() {
+                attempt++
+                runCatching {
+                    if (controller == null) {
+                        digControllerFromListeners()
+                        digControllerFromTaskListeners()
+                    }
+                    msplitOrganizerOrNull()
+                    Log.i(
+                        TAG,
+                        "dig#$attempt controller=${controller != null} " +
+                            "organizer=${taskOrganizer != null} msplit=${msplitOrganizer != null}",
+                    )
+                }.onFailure { Log.w(TAG, "dig retry failed", it) }
+                if (attempt < maxAttempts && (controller == null || taskOrganizer == null)) {
+                    h.postDelayed(this, 2_000L)
+                }
+            }
+        }
+        h.postDelayed(tick, 1_000L)
     }
 
     fun onPrefsChanged(module: XposedModule, classLoader: ClassLoader?) {

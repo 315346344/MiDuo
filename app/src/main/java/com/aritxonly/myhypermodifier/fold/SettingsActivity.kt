@@ -9,7 +9,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -70,17 +70,20 @@ private enum class FoldPage(
 ) {
     DOCK("DUO 适配列表", "底栏", "▦"),
     DESKTOP("桌面", "桌面", "▣"),
-    CAMERA("相机", "相机", "◎"),
-    WALLPAPER("壁纸", "壁纸", "◫"),
     ROTATION("旋转", "旋转", "↻"),
     SPLIT("分屏", "分屏", "⧉"),
     ABOUT("关于", "关于", "ⓘ"),
 }
 
-private val DuoAccent = ComposeColor(0xFF5B8FF9)
-private val DuoBgLight = ComposeColor(0xFFF3F5F9)
+private val DuoBgLight = ComposeColor(0xFFF4F4F5)
 private val DuoBgDark = ComposeColor(0xFF121418)
-private val DuoRailStroke = ComposeColor(0xFFD5DBE6)
+private val DuoRailPillLight = ComposeColor(0xFFFFFFFF)
+private val DuoRailPillDark = ComposeColor(0xFF1C1F26)
+private val DuoRailActiveLight = ComposeColor(0xFF1A1A1A)
+private val DuoRailActiveDark = ComposeColor(0xFFF2F2F2)
+private val DuoRailIdleLight = ComposeColor(0xFF8E95A3)
+private val DuoRailIdleDark = ComposeColor(0xFF9AA3B2)
+private val DuoRailShadow = ComposeColor(0x33000000)
 
 /**
  * Primary module settings entry (LSPosed gear / optional launcher alias).
@@ -142,14 +145,15 @@ private fun FoldSettingsApp() {
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.systemBars)
-                .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
                     .verticalScroll(scrollState)
-                    .padding(end = 10.dp, bottom = 16.dp),
+                    .padding(end = 12.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
@@ -162,8 +166,6 @@ private fun FoldSettingsApp() {
                 when (page) {
                     FoldPage.DOCK -> SoftGlassSettingsEmbedded()
                     FoldPage.DESKTOP -> DesktopSettingsPage()
-                    FoldPage.CAMERA -> CameraSettingsPage()
-                    FoldPage.WALLPAPER -> WallpaperSettingsPage()
                     FoldPage.ROTATION -> RotationSettingsPage()
                     FoldPage.SPLIT -> SplitSettingsPage()
                     FoldPage.ABOUT -> AboutPage(
@@ -188,64 +190,59 @@ private fun RightRail(
     onSelect: (FoldPage) -> Unit,
 ) {
     val dark = isSystemInDarkTheme()
-    Surface(
+    val pill = if (dark) DuoRailPillDark else DuoRailPillLight
+    val activeBg = if (dark) DuoRailActiveDark else DuoRailActiveLight
+    val activeFg = if (dark) DuoRailActiveLight else ComposeColor.White
+    val idleFg = if (dark) DuoRailIdleDark else DuoRailIdleLight
+    val shape = RoundedCornerShape(36.dp)
+
+    Column(
         modifier = Modifier
-            .width(64.dp)
-            .fillMaxHeight()
-            .padding(vertical = 4.dp),
-        shape = RoundedCornerShape(28.dp),
-        color = if (dark) ComposeColor(0xFF1C1F26) else ComposeColor.White,
-        tonalElevation = 0.dp,
-        shadowElevation = 2.dp,
+            .shadow(
+                elevation = 14.dp,
+                shape = shape,
+                ambientColor = DuoRailShadow,
+                spotColor = DuoRailShadow,
+            )
+            .clip(shape)
+            .background(pill)
+            .padding(vertical = 16.dp, horizontal = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .border(
-                    width = 1.dp,
-                    color = if (dark) ComposeColor(0xFF2A303A) else DuoRailStroke,
-                    shape = RoundedCornerShape(28.dp),
-                )
-                .padding(vertical = 10.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            FoldPage.entries.forEach { item ->
-                val active = item == selected
-                Column(
+        FoldPage.entries.forEach { item ->
+            val active = item == selected
+            Column(
+                modifier = Modifier
+                    .width(48.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onSelect(item) }
+                    .padding(vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onSelect(item) }
-                        .padding(vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (active) activeBg else ComposeColor.Transparent),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (active) DuoAccent.copy(alpha = 0.16f)
-                                else ComposeColor.Transparent,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = item.glyph,
-                            fontSize = 14.sp,
-                            color = if (active) DuoAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = item.railLabel,
-                        fontSize = 10.sp,
-                        color = if (active) DuoAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = item.glyph,
+                        fontSize = 15.sp,
+                        color = if (active) activeFg else idleFg,
                         textAlign = TextAlign.Center,
-                        maxLines = 1,
                     )
                 }
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = item.railLabel,
+                    fontSize = 9.sp,
+                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                    color = if (active) activeBg else idleFg,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
             }
         }
     }

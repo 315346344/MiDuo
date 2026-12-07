@@ -76,7 +76,11 @@ object FoldPrefs {
             perAppModes = parsePerAppModes(
                 prefs.getString(FoldPrefsKeys.ROTATION_PER_APP, ""),
             ),
-            splitEnabled = prefs.getBoolean(FoldPrefsKeys.SPLIT_ENABLED, defaults.splitEnabled),
+            splitEnabled = readBoolean(
+                prefs,
+                FoldPrefsKeys.SPLIT_ENABLED,
+                defaults.splitEnabled,
+            ),
             splitSide = normalizeSide(
                 prefs.getString(FoldPrefsKeys.SPLIT_SIDE, defaults.splitSide),
             ),
@@ -101,6 +105,21 @@ object FoldPrefs {
                         else -> defaultValue
                     }
                 }
+        }
+    }
+
+    /** Remote prefs may surface booleans as Int/String; never let that wipe the whole snapshot. */
+    private fun readBoolean(prefs: SharedPreferences, key: String, defaultValue: Boolean): Boolean {
+        if (!prefs.contains(key)) return defaultValue
+        return try {
+            prefs.getBoolean(key, defaultValue)
+        } catch (_: ClassCastException) {
+            when (val raw = prefs.getAll()[key]) {
+                is Boolean -> raw
+                is Number -> raw.toInt() != 0
+                is String -> raw.equals("true", ignoreCase = true) || raw == "1"
+                else -> defaultValue
+            }
         }
     }
 

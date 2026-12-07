@@ -17,6 +17,9 @@ internal object SplitHost {
     @Volatile private var classLoaderRef: ClassLoader? = null
 
     @JvmStatic
+    fun isStarted(): Boolean = started
+
+    @JvmStatic
     fun start(module: XposedModule, hostContext: Context, classLoader: ClassLoader) {
         if (started) {
             onPrefsChanged()
@@ -25,6 +28,7 @@ internal object SplitHost {
         try {
             moduleRef = module
             classLoaderRef = classLoader
+            // system context may have null applicationContext early in boot
             val ctx = hostContext.applicationContext ?: hostContext
             SplitTrigger.install(module, ctx, classLoader)
             started = true

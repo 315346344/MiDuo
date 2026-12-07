@@ -14,9 +14,17 @@ object DeviceGate {
     private const val CODENAME = "lhasa"
 
     fun isXiaomi18Fold(): Boolean {
-        if (MODEL_18_FOLD.equals(Build.MODEL, ignoreCase = true)) return true
+        val model = Build.MODEL.orEmpty()
+        if (MODEL_18_FOLD.equals(model, ignoreCase = true)) return true
+        if (model.contains("2608BPX34", ignoreCase = true)) return true
         val device = Build.DEVICE.orEmpty().lowercase(Locale.ROOT)
         val product = Build.PRODUCT.orEmpty().lowercase(Locale.ROOT)
-        return device.contains(CODENAME) || product.contains(CODENAME)
+        val hardware = Build.HARDWARE.orEmpty().lowercase(Locale.ROOT)
+        if (device.contains(CODENAME) || product.contains(CODENAME) || hardware.contains(CODENAME)) {
+            return true
+        }
+        // Some builds surface a marketing string instead of the SKU.
+        val marketing = model.lowercase(Locale.ROOT)
+        return marketing.contains("18 fold") || marketing.contains("18fold")
     }
 }

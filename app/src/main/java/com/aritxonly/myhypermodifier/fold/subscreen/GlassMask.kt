@@ -76,8 +76,6 @@ object GlassMask {
     fun killMiHome(): Boolean =
         su("for p in \$(pidof com.miui.home); do kill -9 \$p; done; true")
 
-    fun forceStopCamera(): Boolean = su("am force-stop com.android.camera")
-
     fun su(command: String): Boolean {
         var process: Process? = null
         return try {

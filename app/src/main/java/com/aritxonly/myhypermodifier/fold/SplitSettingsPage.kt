@@ -64,7 +64,7 @@ fun SplitSettingsPage() {
                 Text(text = "轻折加分屏", style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "轻微折合再回弹时将当前应用分到半屏；默认关闭。约 1.5 秒内完成动作。",
+                    text = "轻微折合再回弹时将当前应用分到半屏；默认关闭。约 2.5 秒内完成动作。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

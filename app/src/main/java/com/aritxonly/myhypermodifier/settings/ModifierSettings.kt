@@ -49,6 +49,19 @@ data class ModifierSettings(
     val bilibiliMallTabVisible: Boolean = true,
     val bilibiliMineTabVisible: Boolean = true,
     val bilibiliPublishButtonVisible: Boolean = true,
+    // Extra dock apps (same keys ModuleSettings reads in target processes)
+    val taobaoFloatingNavigationEnabled: Boolean =
+        ModuleDefaultValues.TAOBAO_FLOATING_NAVIGATION_ENABLED,
+    val jingdongFloatingNavigationEnabled: Boolean =
+        ModuleDefaultValues.JINGDONG_FLOATING_NAVIGATION_ENABLED,
+    val qqFloatingNavigationEnabled: Boolean =
+        ModuleDefaultValues.QQ_FLOATING_NAVIGATION_ENABLED,
+    val qqMusicFloatingNavigationEnabled: Boolean =
+        ModuleDefaultValues.QQ_MUSIC_FLOATING_NAVIGATION_ENABLED,
+    val xiaohongshuFloatingNavigationEnabled: Boolean = true,
+    val weiboFloatingNavigationEnabled: Boolean = true,
+    val douyinFloatingNavigationEnabled: Boolean =
+        ModuleDefaultValues.DOUYIN_FLOATING_NAVIGATION_ENABLED,
 )
 
 object ModifierSettingsStore {
@@ -85,6 +98,14 @@ object ModifierSettingsStore {
     private const val KEY_BILIBILI_MALL = "bilibili_mall_tab_visible"
     private const val KEY_BILIBILI_MINE = "bilibili_mine_tab_visible"
     private const val KEY_BILIBILI_PUBLISH = "bilibili_publish_button_visible"
+
+    private const val KEY_TAOBAO_ENABLED = "taobao_floating_navigation_enabled"
+    private const val KEY_JINGDONG_ENABLED = "jingdong_floating_navigation_enabled"
+    private const val KEY_QQ_ENABLED = "qq_floating_navigation_enabled"
+    private const val KEY_QQ_MUSIC_ENABLED = "qq_music_floating_navigation_enabled"
+    private const val KEY_XIAOHONGSHU_ENABLED = "xiaohongshu_floating_navigation_enabled"
+    private const val KEY_WEIBO_ENABLED = "weibo_floating_navigation_enabled"
+    private const val KEY_DOUYIN_ENABLED = "douyin_floating_navigation_enabled"
 
     private val syncQueue = SettingsSyncQueue()
 
@@ -143,6 +164,34 @@ object ModifierSettingsStore {
             bilibiliMallTabVisible = preferences.getBoolean(KEY_BILIBILI_MALL, true),
             bilibiliMineTabVisible = preferences.getBoolean(KEY_BILIBILI_MINE, true),
             bilibiliPublishButtonVisible = preferences.getBoolean(KEY_BILIBILI_PUBLISH, true),
+            taobaoFloatingNavigationEnabled = preferences.getBoolean(
+                KEY_TAOBAO_ENABLED,
+                ModuleDefaultValues.TAOBAO_FLOATING_NAVIGATION_ENABLED,
+            ),
+            jingdongFloatingNavigationEnabled = preferences.getBoolean(
+                KEY_JINGDONG_ENABLED,
+                ModuleDefaultValues.JINGDONG_FLOATING_NAVIGATION_ENABLED,
+            ),
+            qqFloatingNavigationEnabled = preferences.getBoolean(
+                KEY_QQ_ENABLED,
+                ModuleDefaultValues.QQ_FLOATING_NAVIGATION_ENABLED,
+            ),
+            qqMusicFloatingNavigationEnabled = preferences.getBoolean(
+                KEY_QQ_MUSIC_ENABLED,
+                ModuleDefaultValues.QQ_MUSIC_FLOATING_NAVIGATION_ENABLED,
+            ),
+            xiaohongshuFloatingNavigationEnabled = preferences.getBoolean(
+                KEY_XIAOHONGSHU_ENABLED,
+                true,
+            ),
+            weiboFloatingNavigationEnabled = preferences.getBoolean(
+                KEY_WEIBO_ENABLED,
+                true,
+            ),
+            douyinFloatingNavigationEnabled = preferences.getBoolean(
+                KEY_DOUYIN_ENABLED,
+                ModuleDefaultValues.DOUYIN_FLOATING_NAVIGATION_ENABLED,
+            ),
         )
     }
 
@@ -177,6 +226,13 @@ object ModifierSettingsStore {
             .putBoolean(KEY_BILIBILI_MALL, value.bilibiliMallTabVisible)
             .putBoolean(KEY_BILIBILI_MINE, value.bilibiliMineTabVisible)
             .putBoolean(KEY_BILIBILI_PUBLISH, value.bilibiliPublishButtonVisible)
+            .putBoolean(KEY_TAOBAO_ENABLED, value.taobaoFloatingNavigationEnabled)
+            .putBoolean(KEY_JINGDONG_ENABLED, value.jingdongFloatingNavigationEnabled)
+            .putBoolean(KEY_QQ_ENABLED, value.qqFloatingNavigationEnabled)
+            .putBoolean(KEY_QQ_MUSIC_ENABLED, value.qqMusicFloatingNavigationEnabled)
+            .putBoolean(KEY_XIAOHONGSHU_ENABLED, value.xiaohongshuFloatingNavigationEnabled)
+            .putBoolean(KEY_WEIBO_ENABLED, value.weiboFloatingNavigationEnabled)
+            .putBoolean(KEY_DOUYIN_ENABLED, value.douyinFloatingNavigationEnabled)
         check(editor.commit()) { "无法保存设置" }
         syncRemotePreferences(context)
     }

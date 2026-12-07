@@ -22,7 +22,7 @@
         android:supportsRtl="true"
         android:extractNativeLibs="false"
         android:theme="@style/AppTheme">
-        <!-- 模块主入口：桌面 / 底栏 / 相机 / 壁纸 的统一设置页（Miuix 风格，带液态玻璃标签栏）。
+        <!-- 模块主入口：桌面 / 底栏 / 旋转 / 分屏 统一设置页。
              LSPosed 里点齿轮进这里。
              注意：这里**不能**带 LAUNCHER，否则桌面图标会绕过下面的 alias 一直显示，
              「显示桌面图标」开关就失效了（1.1.0/1.1.1 的 bug）。 -->
@@ -56,7 +56,7 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- 控制中心磁贴：桌面 / 相机 / 壁纸这套功能的总开关 -->
+        <!-- 控制中心磁贴：模块 Hook 总开关 -->
         <service
             android:name=".fold.GlassTile"
             android:exported="true"
@@ -71,7 +71,7 @@
                 android:value="true" />
         </service>
 
-        <!-- 第二个磁贴：直接打开桌面 / 相机 / 壁纸设置页 -->
+        <!-- 第二个磁贴：打开 Mi Duo 设置页 -->
         <service
             android:name=".fold.GlassSettingsTile"
             android:exported="true"

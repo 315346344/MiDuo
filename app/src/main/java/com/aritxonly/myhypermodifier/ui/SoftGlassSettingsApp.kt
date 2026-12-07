@@ -235,7 +235,7 @@ private fun HomePage(
         Card {
             NavigationRow(
                 title = "返回主界面",
-                subtitle = "桌面 · 底栏 · 相机 · 壁纸",
+                subtitle = "桌面 · 底栏 · 旋转 · 分屏",
                 active = false,
                 inScope = true,
                 onClick = { (context as? android.app.Activity)?.finish() },
@@ -278,6 +278,58 @@ private fun HomePage(
         )
     }
 
+    SectionLabel("更多应用")
+    Card {
+        SwitchRow(
+            title = "淘宝",
+            subtitle = scopeHint("com.taobao.taobao" in scope),
+            checked = settings.taobaoFloatingNavigationEnabled,
+            onCheckedChange = { onUpdate(settings.copy(taobaoFloatingNavigationEnabled = it)) },
+        )
+        HorizontalDivider()
+        SwitchRow(
+            title = "京东",
+            subtitle = scopeHint("com.jingdong.app.mall" in scope),
+            checked = settings.jingdongFloatingNavigationEnabled,
+            onCheckedChange = { onUpdate(settings.copy(jingdongFloatingNavigationEnabled = it)) },
+        )
+        HorizontalDivider()
+        SwitchRow(
+            title = "QQ",
+            subtitle = scopeHint("com.tencent.mobileqq" in scope),
+            checked = settings.qqFloatingNavigationEnabled,
+            onCheckedChange = { onUpdate(settings.copy(qqFloatingNavigationEnabled = it)) },
+        )
+        HorizontalDivider()
+        SwitchRow(
+            title = "QQ 音乐",
+            subtitle = scopeHint("com.tencent.qqmusic" in scope),
+            checked = settings.qqMusicFloatingNavigationEnabled,
+            onCheckedChange = { onUpdate(settings.copy(qqMusicFloatingNavigationEnabled = it)) },
+        )
+        HorizontalDivider()
+        SwitchRow(
+            title = "小红书",
+            subtitle = scopeHint("com.xingin.xhs" in scope),
+            checked = settings.xiaohongshuFloatingNavigationEnabled,
+            onCheckedChange = { onUpdate(settings.copy(xiaohongshuFloatingNavigationEnabled = it)) },
+        )
+        HorizontalDivider()
+        SwitchRow(
+            title = "微博",
+            subtitle = scopeHint("com.sina.weibo" in scope),
+            checked = settings.weiboFloatingNavigationEnabled,
+            onCheckedChange = { onUpdate(settings.copy(weiboFloatingNavigationEnabled = it)) },
+        )
+        HorizontalDivider()
+        SwitchRow(
+            title = "抖音",
+            subtitle = scopeHint("com.ss.android.ugc.aweme" in scope),
+            checked = settings.douyinFloatingNavigationEnabled,
+            onCheckedChange = { onUpdate(settings.copy(douyinFloatingNavigationEnabled = it)) },
+        )
+    }
+
     SectionLabel("系统")
     Card {
         NavigationRow(
@@ -289,16 +341,18 @@ private fun HomePage(
         )
     }
 
-    Hint("淘宝、京东、QQ、QQ 音乐、小红书、微博、抖音的开关在主界面「底栏」标签页。")
-
     Card {
         Text(
-            text = "修改设置后需要重启对应应用（或在 LSPosed 中重启作用域）才会重新注入。",
+            text = "修改设置后需要重启对应应用（或在 LSPosed 中重启作用域）才会重新注入。" +
+                "半自动旋转在右侧「旋转」页。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
+
+private fun scopeHint(inScope: Boolean): String =
+    if (inScope) "柔光底栏开关" else "未授权作用域 · 仍可改开关"
 
 @Composable
 private fun AlipayPage(settings: ModifierSettings, onUpdate: (ModifierSettings) -> Unit) {

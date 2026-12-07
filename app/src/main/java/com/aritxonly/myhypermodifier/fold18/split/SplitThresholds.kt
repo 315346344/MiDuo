@@ -21,8 +21,8 @@ data class SplitThresholds(
     companion object {
         /**
          * Sole source of truth for [FoldJudge] / [SplitTrigger].
-         * winMs 1.5s: HyperPlus baseline was 1s and felt too strict for a full light-fold gesture.
+         * winMs 2.5s: covers slower light-fold gestures without waiting for a full close.
          */
-        val DEFAULT = SplitThresholds(d1 = 20f, d2 = 6f, d3 = 90f, winMs = 1_500L)
+        val DEFAULT = SplitThresholds(d1 = 20f, d2 = 6f, d3 = 90f, winMs = 2_500L)
     }
 }

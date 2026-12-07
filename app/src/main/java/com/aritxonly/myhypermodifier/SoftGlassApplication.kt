@@ -1,7 +1,6 @@
 package com.aritxonly.myhypermodifier
 
 import android.app.Application
-import com.aritxonly.myhypermodifier.fold.subscreen.ConfigPrefsBridge
 import com.aritxonly.myhypermodifier.fold.subscreen.GlassMask
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
@@ -16,7 +15,6 @@ class SoftGlassApplication : Application(), XposedServiceHelper.OnServiceListene
 
     override fun onServiceBind(service: XposedService) {
         ModifierSettingsStore.onXposedServiceBound(this, service)
-        ConfigPrefsBridge.onXposedServiceBound(this, service)
         ModuleFrameworkState.onServiceBound(
             apiVersion = service.apiVersion,
             frameworkName = service.frameworkName,
@@ -28,13 +26,11 @@ class SoftGlassApplication : Application(), XposedServiceHelper.OnServiceListene
 
     override fun onServiceDied(service: XposedService) {
         ModifierSettingsStore.onXposedServiceDied()
-        ConfigPrefsBridge.onXposedServiceDied()
         ModuleFrameworkState.onServiceDied()
     }
 
     override fun onTerminate() {
         ModifierSettingsStore.onXposedServiceDied()
-        ConfigPrefsBridge.onXposedServiceDied()
         ModuleFrameworkState.onServiceDied()
         super.onTerminate()
     }
