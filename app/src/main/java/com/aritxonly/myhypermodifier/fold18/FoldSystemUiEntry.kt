@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import com.aritxonly.myhypermodifier.fold18.rotation.RotationHost
+import com.aritxonly.myhypermodifier.fold18.split.SplitHost
 import io.github.libxposed.api.XposedModule
 
 /**
@@ -53,8 +54,9 @@ object FoldSystemUiEntry {
                 Log.w(TAG, "using FoldPrefs defaults (no remote prefs)")
             }
 
-            Log.i(TAG, "gate passed: Xiaomi 18 Fold — starting rotation host")
+            Log.i(TAG, "gate passed: Xiaomi 18 Fold — starting rotation + split hosts")
             startRotationHost(classLoader)
+            startSplitHost(module, classLoader)
         } catch (error: Throwable) {
             Log.e(TAG, "installIfNeeded failed (swallowed)", error)
         }
@@ -70,6 +72,19 @@ object FoldSystemUiEntry {
             RotationHost.start(hostCtx)
         } catch (error: Throwable) {
             Log.e(TAG, "rotation host start failed (swallowed)", error)
+        }
+    }
+
+    private fun startSplitHost(module: XposedModule, classLoader: ClassLoader) {
+        try {
+            val hostCtx = hostApplication(classLoader)
+            if (hostCtx == null) {
+                Log.w(TAG, "host Application unavailable; split host deferred")
+                return
+            }
+            SplitHost.start(module, hostCtx, classLoader)
+        } catch (error: Throwable) {
+            Log.e(TAG, "split host start failed (swallowed)", error)
         }
     }
 
@@ -99,10 +114,12 @@ object FoldSystemUiEntry {
                     "rotExempt=${snapshot.rotationExempt.size} splitExempt=${snapshot.splitExempt.size}",
             )
             RotationHost.onPrefsChanged()
+            SplitHost.onPrefsChanged()
         } catch (error: Throwable) {
             FoldPrefsHolder.update(FoldPrefs.defaults())
             Log.w(TAG, "fold prefs load failed; using defaults", error)
             runCatching { RotationHost.onPrefsChanged() }
+            runCatching { SplitHost.onPrefsChanged() }
         }
     }
 }
