@@ -16,9 +16,9 @@ final class DouyinTargetPolicy {
     }
 
     static boolean enabled() {
-        boolean setting = ModuleScopePackage.DOUYIN_LITE.equals(packageName)
-                ? ModuleSettings.douyinLiteFloatingNavigationEnabled
-                : ModuleSettings.douyinFloatingNavigationEnabled;
-        return ModuleSettings.moduleHooksEnabled && setting;
+        if (ModuleScopePackage.DOUYIN_LITE.equals(packageName)) {
+            return ModuleSettings.moduleHooksEnabled && ModuleSettings.douyinLiteFloatingNavigationEnabled;
+        }
+        return ModuleSettings.moduleHooksEnabled;
     }
 }

@@ -719,6 +719,7 @@ private class NativeViewBottomBarHost private constructor(
             val next = idleMs != Long.MAX_VALUE &&
                 SystemClock.uptimeMillis() - lastTouchAtMs >= idleMs
             publishIdleHidden(next)
+            if (next) target.onIdleHidden(activity, true)
             setDockHiddenForTouch(idleHidden)
             return
         }

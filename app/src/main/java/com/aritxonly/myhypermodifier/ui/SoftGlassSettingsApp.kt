@@ -241,14 +241,8 @@ private fun HomePage(
     Card {
         NavigationRow(
             title = "抖音",
-            subtitle = tabSubtitle(
-                settings.douyinFloatingNavigationEnabled,
-                "com.ss.android.ugc.aweme" in scope,
-                "com.ss.android.ugc.aweme",
-                5,
-                settings.hiddenDockTabs,
-            ),
-            active = settings.douyinFloatingNavigationEnabled,
+            subtitle = if ("com.ss.android.ugc.aweme" in scope) "播放页适配" else "未授权作用域",
+            active = "com.ss.android.ugc.aweme" in scope,
             inScope = "com.ss.android.ugc.aweme" in scope,
             onClick = { onNavigate(Page.DOUYIN) },
         )
@@ -275,75 +269,13 @@ private fun HomePage(
     }
 }
 
-private fun tabSubtitle(
-    enabled: Boolean,
-    inScope: Boolean,
-    packageName: String,
-    total: Int,
-    hidden: Set<String>,
-): String {
-    if (!inScope) return "未授权作用域"
-    if (!enabled) return "已关闭"
-    val shown = total - hidden.count { it.startsWith("$packageName|") }
-    return if (shown >= total) "全部 $total 个标签都在" else "胶囊里 $shown / $total 个标签"
-}
-
-@Composable
-private fun DockTabsPage(
-    packageName: String,
-    summary: String,
-    tabs: List<String>,
-    enabled: Boolean,
-    hidden: Set<String>,
-    onEnabled: (Boolean) -> Unit,
-    onHidden: (Set<String>) -> Unit,
-) {
-    fun key(label: String) = "$packageName|$label"
-    val visibleCount = tabs.count { key(it) !in hidden }
-    Card {
-        SwitchRow(
-            title = "启用浮动底栏",
-            subtitle = summary,
-            checked = enabled,
-            onCheckedChange = onEnabled,
-        )
-        tabs.forEach { label ->
-            val shown = key(label) !in hidden
-            val locked = shown && visibleCount <= 1
-            HorizontalDivider()
-            SwitchRow(
-                title = label,
-                subtitle = if (locked) "至少保留一个标签" else null,
-                checked = shown,
-                enabled = enabled && !locked,
-                onCheckedChange = { next ->
-                    val updated = if (next) hidden - key(label) else hidden + key(label)
-                    if (tabs.count { key(it) !in updated } >= 1) onHidden(updated)
-                },
-            )
-        }
-    }
-    Hint("改完后重启 $packageName。")
-}
-
 @Composable
 private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) -> Unit) {
-    DockTabsPage(
-        packageName = "com.ss.android.ugc.aweme",
-        summary = "接管底部 Tab。关掉的标签不再出现在胶囊里，至少保留一个。",
-        tabs = listOf("首页", "朋友", "发布", "消息", "我"),
-        enabled = settings.douyinFloatingNavigationEnabled,
-        hidden = settings.hiddenDockTabs,
-        onEnabled = { onUpdate(settings.copy(douyinFloatingNavigationEnabled = it)) },
-        onHidden = { onUpdate(settings.copy(hiddenDockTabs = it)) },
-    )
-    val dockOn = settings.douyinFloatingNavigationEnabled
     Card {
         SwitchRow(
             title = "三秒自动隐藏",
-            subtitle = "3 秒没有触摸就把底栏收起，再触摸就回来",
+            subtitle = "3 秒没有触摸后只保留视频，其它界面组件收起，再触摸恢复",
             checked = settings.douyinIdleAutoHideEnabled,
-            enabled = dockOn,
             onCheckedChange = { onUpdate(settings.copy(douyinIdleAutoHideEnabled = it)) },
         )
         HorizontalDivider()
@@ -351,7 +283,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
             title = "自动隐藏时收起弹幕",
             subtitle = "只在三秒自动隐藏打开时生效",
             checked = settings.douyinCollapseDanmakuEnabled,
-            enabled = dockOn && settings.douyinIdleAutoHideEnabled,
+            enabled = settings.douyinIdleAutoHideEnabled,
             onCheckedChange = { onUpdate(settings.copy(douyinCollapseDanmakuEnabled = it)) },
         )
         HorizontalDivider()
@@ -359,7 +291,6 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
             title = "视频裁切铺满",
             subtitle = "画面和屏幕同为竖屏或同为横屏时，居中裁切铺满",
             checked = settings.douyinVideoCropFillEnabled,
-            enabled = dockOn,
             onCheckedChange = { onUpdate(settings.copy(douyinVideoCropFillEnabled = it)) },
         )
         HorizontalDivider()
@@ -367,7 +298,6 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
             title = "隐藏系统状态栏",
             subtitle = "从顶部边缘滑下可以临时呼出",
             checked = settings.douyinHideStatusBarEnabled,
-            enabled = dockOn,
             onCheckedChange = { onUpdate(settings.copy(douyinHideStatusBarEnabled = it)) },
         )
     }
@@ -390,7 +320,6 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
                     onUpdate(settings.copy(douyinDockWidthFraction = it.coerceIn(0.7f, 1.3f)))
                 },
                 valueRange = 0.7f..1.3f,
-                enabled = dockOn,
             )
             Text(
                 text = "100% 是现在的默认宽度。调小变窄，调大变宽。",
@@ -399,7 +328,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
             )
         }
     }
-    Hint("改完后重启抖音。侧边底栏还没有对应的外屏胶囊，所以没有尺寸滑条。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
+    Hint("改完后重启抖音。三秒无触摸会收起视频以外的界面，再触摸恢复。侧边底栏还没有对应的外屏胶囊，所以没有尺寸滑条。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
 }
 
 @Composable

@@ -46,9 +46,6 @@ internal object DouyinFloatingNavigation {
             },
             tabClassNames = setOf("com.ss.android.ugc.aweme.homepage.tab.ui.bottom.BottomTab"),
             fallbackLabels = listOf("首页", "朋友", "发布", "消息", "我"),
-            tabVisible = { label, _ ->
-                ModuleSettings.dockTabVisible(DouyinTargetPolicy.packageName(), label)
-            },
             enabled = DouyinTargetPolicy::enabled,
             useMiuixIcons = { true }, useMonochromeIcons = { true }, showBadges = { false },
             fallbackIcon = { label, _ ->
