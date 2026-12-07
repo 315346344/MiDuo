@@ -100,7 +100,13 @@ final class DouyinWindowGuard {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     if (!DECORS.contains(chain.getThisObject())) return chain.proceed();
                     int flags = (int) chain.getArg(0);
-                    return chain.proceed(new Object[] {flags | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION});
+                    flags |= View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+                    if (ModuleSettings.douyinHideStatusBar) {
+                        flags |= View.SYSTEM_UI_FLAG_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+                    }
+                    return chain.proceed(new Object[] {flags});
                 });
         module.hook(Window.class.getMethod("setFlags", int.class, int.class))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {

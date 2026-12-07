@@ -53,16 +53,6 @@ import kotlin.math.roundToInt
 
 private enum class Page(val title: String) {
     HOME("柔光底栏"),
-    ALIPAY("支付宝"),
-    MIHOME("米家"),
-    AMAP("高德地图"),
-    BILIBILI("哔哩哔哩"),
-    TAOBAO("淘宝"),
-    JINGDONG("京东"),
-    QQ("QQ"),
-    QQ_MUSIC("QQ 音乐"),
-    XIAOHONGSHU("小红书"),
-    WEIBO("微博"),
     DOUYIN("抖音"),
     GESTURE("手势提示线"),
 }
@@ -134,52 +124,7 @@ private fun SoftGlassSettingsContent(
                     onNavigate = { target: Page -> pageName = target.name },
                     onUpdate = { update(it) },
                 )
-                Page.ALIPAY -> AlipayPage(settings) { update(it) }
-                Page.MIHOME -> MiHomePage(settings) { update(it) }
-                Page.AMAP -> AmapPage(settings) { update(it) }
-                Page.BILIBILI -> BilibiliPage(settings) { update(it) }
-                Page.TAOBAO -> SimpleDockAppPage(
-                    title = "淘宝",
-                    subtitle = "替换淘宝底栏为柔光胶囊",
-                    checked = settings.taobaoFloatingNavigationEnabled,
-                    onCheckedChange = { update(settings.copy(taobaoFloatingNavigationEnabled = it)) },
-                )
-                Page.JINGDONG -> SimpleDockAppPage(
-                    title = "京东",
-                    subtitle = "替换京东底栏为柔光胶囊",
-                    checked = settings.jingdongFloatingNavigationEnabled,
-                    onCheckedChange = { update(settings.copy(jingdongFloatingNavigationEnabled = it)) },
-                )
-                Page.QQ -> SimpleDockAppPage(
-                    title = "QQ",
-                    subtitle = "替换 QQ 底栏为柔光胶囊",
-                    checked = settings.qqFloatingNavigationEnabled,
-                    onCheckedChange = { update(settings.copy(qqFloatingNavigationEnabled = it)) },
-                )
-                Page.QQ_MUSIC -> SimpleDockAppPage(
-                    title = "QQ 音乐",
-                    subtitle = "替换 QQ 音乐底栏为柔光胶囊",
-                    checked = settings.qqMusicFloatingNavigationEnabled,
-                    onCheckedChange = { update(settings.copy(qqMusicFloatingNavigationEnabled = it)) },
-                )
-                Page.XIAOHONGSHU -> SimpleDockAppPage(
-                    title = "小红书",
-                    subtitle = "替换小红书底栏为柔光胶囊",
-                    checked = settings.xiaohongshuFloatingNavigationEnabled,
-                    onCheckedChange = { update(settings.copy(xiaohongshuFloatingNavigationEnabled = it)) },
-                )
-                Page.WEIBO -> SimpleDockAppPage(
-                    title = "微博",
-                    subtitle = "替换微博底栏为柔光胶囊",
-                    checked = settings.weiboFloatingNavigationEnabled,
-                    onCheckedChange = { update(settings.copy(weiboFloatingNavigationEnabled = it)) },
-                )
-                Page.DOUYIN -> SimpleDockAppPage(
-                    title = "抖音",
-                    subtitle = "替换抖音底栏为柔光胶囊",
-                    checked = settings.douyinFloatingNavigationEnabled,
-                    onCheckedChange = { update(settings.copy(douyinFloatingNavigationEnabled = it)) },
-                )
+                Page.DOUYIN -> DouyinPage(settings) { update(it) }
                 Page.GESTURE -> GestureHandlePage(settings) { update(it) }
             }
             Spacer(Modifier.height(24.dp))
@@ -295,91 +240,14 @@ private fun HomePage(
     SectionLabel("目标应用")
     Card {
         NavigationRow(
-            title = "支付宝",
-            subtitle = if (settings.alipayFloatingNavigationEnabled) "柔光底栏已启用" else "已关闭",
-            active = settings.alipayFloatingNavigationEnabled,
-            inScope = "com.eg.android.AlipayGphone" in scope,
-            onClick = { onNavigate(Page.ALIPAY) },
-        )
-        HorizontalDivider()
-        NavigationRow(
-            title = "米家",
-            subtitle = if (settings.miHomeFloatingNavigationEnabled) "柔光底栏已启用" else "已关闭",
-            active = settings.miHomeFloatingNavigationEnabled,
-            inScope = "com.xiaomi.smarthome" in scope,
-            onClick = { onNavigate(Page.MIHOME) },
-        )
-        HorizontalDivider()
-        NavigationRow(
-            title = "高德地图",
-            subtitle = if (settings.amapFloatingNavigationEnabled) "柔光底栏已启用" else "已关闭",
-            active = settings.amapFloatingNavigationEnabled,
-            inScope = "com.autonavi.minimap" in scope,
-            onClick = { onNavigate(Page.AMAP) },
-        )
-        HorizontalDivider()
-        NavigationRow(
-            title = "哔哩哔哩",
-            subtitle = if (settings.bilibiliFloatingNavigationEnabled) "柔光底栏已启用" else "已关闭",
-            active = settings.bilibiliFloatingNavigationEnabled,
-            inScope = "tv.danmaku.bili" in scope,
-            onClick = { onNavigate(Page.BILIBILI) },
-        )
-    }
-
-    SectionLabel("更多应用")
-    Card {
-        NavigationRow(
-            title = "淘宝",
-            subtitle = dockSubtitle(settings.taobaoFloatingNavigationEnabled, "com.taobao.taobao" in scope),
-            active = settings.taobaoFloatingNavigationEnabled,
-            inScope = "com.taobao.taobao" in scope,
-            onClick = { onNavigate(Page.TAOBAO) },
-        )
-        HorizontalDivider()
-        NavigationRow(
-            title = "京东",
-            subtitle = dockSubtitle(settings.jingdongFloatingNavigationEnabled, "com.jingdong.app.mall" in scope),
-            active = settings.jingdongFloatingNavigationEnabled,
-            inScope = "com.jingdong.app.mall" in scope,
-            onClick = { onNavigate(Page.JINGDONG) },
-        )
-        HorizontalDivider()
-        NavigationRow(
-            title = "QQ",
-            subtitle = dockSubtitle(settings.qqFloatingNavigationEnabled, "com.tencent.mobileqq" in scope),
-            active = settings.qqFloatingNavigationEnabled,
-            inScope = "com.tencent.mobileqq" in scope,
-            onClick = { onNavigate(Page.QQ) },
-        )
-        HorizontalDivider()
-        NavigationRow(
-            title = "QQ 音乐",
-            subtitle = dockSubtitle(settings.qqMusicFloatingNavigationEnabled, "com.tencent.qqmusic" in scope),
-            active = settings.qqMusicFloatingNavigationEnabled,
-            inScope = "com.tencent.qqmusic" in scope,
-            onClick = { onNavigate(Page.QQ_MUSIC) },
-        )
-        HorizontalDivider()
-        NavigationRow(
-            title = "小红书",
-            subtitle = dockSubtitle(settings.xiaohongshuFloatingNavigationEnabled, "com.xingin.xhs" in scope),
-            active = settings.xiaohongshuFloatingNavigationEnabled,
-            inScope = "com.xingin.xhs" in scope,
-            onClick = { onNavigate(Page.XIAOHONGSHU) },
-        )
-        HorizontalDivider()
-        NavigationRow(
-            title = "微博",
-            subtitle = dockSubtitle(settings.weiboFloatingNavigationEnabled, "com.sina.weibo" in scope),
-            active = settings.weiboFloatingNavigationEnabled,
-            inScope = "com.sina.weibo" in scope,
-            onClick = { onNavigate(Page.WEIBO) },
-        )
-        HorizontalDivider()
-        NavigationRow(
             title = "抖音",
-            subtitle = dockSubtitle(settings.douyinFloatingNavigationEnabled, "com.ss.android.ugc.aweme" in scope),
+            subtitle = tabSubtitle(
+                settings.douyinFloatingNavigationEnabled,
+                "com.ss.android.ugc.aweme" in scope,
+                "com.ss.android.ugc.aweme",
+                5,
+                settings.hiddenDockTabs,
+            ),
             active = settings.douyinFloatingNavigationEnabled,
             inScope = "com.ss.android.ugc.aweme" in scope,
             onClick = { onNavigate(Page.DOUYIN) },
@@ -407,218 +275,131 @@ private fun HomePage(
     }
 }
 
-private fun dockSubtitle(enabled: Boolean, inScope: Boolean): String = when {
-    !inScope -> "未授权作用域"
-    enabled -> "柔光底栏已启用"
-    else -> "已关闭"
-}
-
-@Composable
-private fun SimpleDockAppPage(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Card {
-        SwitchRow(
-            title = "柔光玻璃底栏",
-            subtitle = subtitle,
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-        )
-    }
-    Hint("与支付宝 / 米家等同一套注入；改完后需重启 $title（或在 LSPosed 中重启作用域）。")
-}
-
-@Composable
-private fun AlipayPage(settings: ModifierSettings, onUpdate: (ModifierSettings) -> Unit) {
-    Card {
-        SwitchRow(
-            title = "柔光玻璃底栏",
-            subtitle = "替换支付宝经典 TabBar 为悬浮胶囊底栏，保留原生点击与路由",
-            checked = settings.alipayFloatingNavigationEnabled,
-            onCheckedChange = {
-                onUpdate(settings.copy(alipayFloatingNavigationEnabled = it))
-            },
-        )
-    }
-    Hint("适配基于 com.alipay.android.launcher.TabLauncherFragment；" +
-        "支付宝版本更新后若类名变化，需要同步调整适配代码。")
-}
-
-@Composable
-private fun MiHomePage(settings: ModifierSettings, onUpdate: (ModifierSettings) -> Unit) {
-    Card {
-        SwitchRow(
-            title = "柔光玻璃底栏",
-            subtitle = "接管原生 TabPageIndicatorNew，保留角标与 Lottie 图标",
-            checked = settings.miHomeFloatingNavigationEnabled,
-            onCheckedChange = {
-                onUpdate(settings.copy(miHomeFloatingNavigationEnabled = it))
-            },
-        )
-        HorizontalDivider()
-        SwitchRow(
-            title = "显示消息角标",
-            subtitle = "读取原生 Tab 的未读角标",
-            checked = settings.miHomeNavigationBadgesEnabled,
-            enabled = settings.miHomeFloatingNavigationEnabled,
-            onCheckedChange = {
-                onUpdate(settings.copy(miHomeNavigationBadgesEnabled = it))
-            },
-        )
-        HorizontalDivider()
-        SwitchRow(
-            title = "使用 MIUIX 图标",
-            subtitle = "用 MIUIX 图标替代原生图标快照",
-            checked = settings.miHomeMiuixIconsEnabled,
-            enabled = settings.miHomeFloatingNavigationEnabled,
-            onCheckedChange = {
-                onUpdate(settings.copy(miHomeMiuixIconsEnabled = it))
-            },
-        )
-    }
-}
-
-@Composable
-private fun AmapPage(settings: ModifierSettings, onUpdate: (ModifierSettings) -> Unit) {
-    Card {
-        SwitchRow(
-            title = "柔光玻璃底栏",
-            subtitle = "接管原生 LiteTabBar，保留高德自有埋点",
-            checked = settings.amapFloatingNavigationEnabled,
-            onCheckedChange = {
-                onUpdate(settings.copy(amapFloatingNavigationEnabled = it))
-            },
-        )
-        HorizontalDivider()
-        SwitchRow(
-            title = "隐藏“长按说话”标签",
-            subtitle = "只隐藏语音 Tab，普通消息 Tab 保持不变",
-            checked = settings.amapHideLongPressVoiceTabEnabled,
-            enabled = settings.amapFloatingNavigationEnabled,
-            onCheckedChange = {
-                onUpdate(settings.copy(amapHideLongPressVoiceTabEnabled = it))
-            },
-        )
-        HorizontalDivider()
-        SwitchRow(
-            title = "单色图标",
-            subtitle = "图标按选中状态着色",
-            checked = settings.amapMonochromeIconsEnabled,
-            enabled = settings.amapFloatingNavigationEnabled,
-            onCheckedChange = {
-                onUpdate(settings.copy(amapMonochromeIconsEnabled = it))
-            },
-        )
-        HorizontalDivider()
-        SwitchRow(
-            title = "使用 MIUIX 图标",
-            subtitle = "用 MIUIX 图标替代高德原生图标",
-            checked = settings.amapMiuixIconsEnabled,
-            enabled = settings.amapFloatingNavigationEnabled,
-            onCheckedChange = {
-                onUpdate(settings.copy(amapMiuixIconsEnabled = it))
-            },
-        )
-    }
-    Hint("高德地图适配为实验性：底栏材质使用 PixelCopy 采样地图 SurfaceView。")
-}
-
-@Composable
-private fun BilibiliPage(settings: ModifierSettings, onUpdate: (ModifierSettings) -> Unit) {
-    val visibleTabs = listOf(
-        settings.bilibiliHomeTabVisible,
-        settings.bilibiliFollowTabVisible,
-        settings.bilibiliDynamicTabVisible,
-        settings.bilibiliMallTabVisible,
-        settings.bilibiliMineTabVisible,
-    ).count { it }
-
-    Card {
-        SwitchRow(
-            title = "柔光玻璃底栏",
-            subtitle = "Deadliner 柔光玻璃胶囊，保留发布按钮与原生路由",
-            checked = settings.bilibiliFloatingNavigationEnabled,
-            onCheckedChange = {
-                onUpdate(settings.copy(bilibiliFloatingNavigationEnabled = it))
-            },
-        )
-        HorizontalDivider()
-        SwitchRow(
-            title = "显示消息角标",
-            checked = settings.bilibiliNavigationBadgesEnabled,
-            enabled = settings.bilibiliFloatingNavigationEnabled,
-            onCheckedChange = {
-                onUpdate(settings.copy(bilibiliNavigationBadgesEnabled = it))
-            },
-        )
-        HorizontalDivider()
-        SwitchRow(
-            title = "显示发布按钮",
-            subtitle = "胶囊右侧的独立“+”按钮",
-            checked = settings.bilibiliPublishButtonVisible,
-            enabled = settings.bilibiliFloatingNavigationEnabled,
-            onCheckedChange = {
-                onUpdate(settings.copy(bilibiliPublishButtonVisible = it))
-            },
-        )
-    }
-
-    SectionLabel("导航目标（至少保留一个）")
-    Card {
-        TabSwitch(
-            title = "首页",
-            checked = settings.bilibiliHomeTabVisible,
-            enabled = settings.bilibiliFloatingNavigationEnabled,
-            canDisable = visibleTabs > 1,
-        ) { onUpdate(settings.copy(bilibiliHomeTabVisible = it)) }
-        HorizontalDivider()
-        TabSwitch(
-            title = "动态",
-            checked = settings.bilibiliFollowTabVisible,
-            enabled = settings.bilibiliFloatingNavigationEnabled,
-            canDisable = visibleTabs > 1,
-        ) { onUpdate(settings.copy(bilibiliFollowTabVisible = it)) }
-        HorizontalDivider()
-        TabSwitch(
-            title = "关注",
-            checked = settings.bilibiliDynamicTabVisible,
-            enabled = settings.bilibiliFloatingNavigationEnabled,
-            canDisable = visibleTabs > 1,
-        ) { onUpdate(settings.copy(bilibiliDynamicTabVisible = it)) }
-        HorizontalDivider()
-        TabSwitch(
-            title = "会员购",
-            checked = settings.bilibiliMallTabVisible,
-            enabled = settings.bilibiliFloatingNavigationEnabled,
-            canDisable = visibleTabs > 1,
-        ) { onUpdate(settings.copy(bilibiliMallTabVisible = it)) }
-        HorizontalDivider()
-        TabSwitch(
-            title = "我的",
-            checked = settings.bilibiliMineTabVisible,
-            enabled = settings.bilibiliFloatingNavigationEnabled,
-            canDisable = visibleTabs > 1,
-        ) { onUpdate(settings.copy(bilibiliMineTabVisible = it)) }
-    }
-}
-
-@Composable
-private fun TabSwitch(
-    title: String,
-    checked: Boolean,
+private fun tabSubtitle(
     enabled: Boolean,
-    canDisable: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    inScope: Boolean,
+    packageName: String,
+    total: Int,
+    hidden: Set<String>,
+): String {
+    if (!inScope) return "未授权作用域"
+    if (!enabled) return "已关闭"
+    val shown = total - hidden.count { it.startsWith("$packageName|") }
+    return if (shown >= total) "全部 $total 个标签都在" else "胶囊里 $shown / $total 个标签"
+}
+
+@Composable
+private fun DockTabsPage(
+    packageName: String,
+    summary: String,
+    tabs: List<String>,
+    enabled: Boolean,
+    hidden: Set<String>,
+    onEnabled: (Boolean) -> Unit,
+    onHidden: (Set<String>) -> Unit,
 ) {
-    SwitchRow(
-        title = title,
-        checked = checked,
-        enabled = enabled && (checked || canDisable),
-        onCheckedChange = onCheckedChange,
+    fun key(label: String) = "$packageName|$label"
+    val visibleCount = tabs.count { key(it) !in hidden }
+    Card {
+        SwitchRow(
+            title = "启用浮动底栏",
+            subtitle = summary,
+            checked = enabled,
+            onCheckedChange = onEnabled,
+        )
+        tabs.forEach { label ->
+            val shown = key(label) !in hidden
+            val locked = shown && visibleCount <= 1
+            HorizontalDivider()
+            SwitchRow(
+                title = label,
+                subtitle = if (locked) "至少保留一个标签" else null,
+                checked = shown,
+                enabled = enabled && !locked,
+                onCheckedChange = { next ->
+                    val updated = if (next) hidden - key(label) else hidden + key(label)
+                    if (tabs.count { key(it) !in updated } >= 1) onHidden(updated)
+                },
+            )
+        }
+    }
+    Hint("改完后重启 $packageName。")
+}
+
+@Composable
+private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) -> Unit) {
+    DockTabsPage(
+        packageName = "com.ss.android.ugc.aweme",
+        summary = "接管底部 Tab。关掉的标签不再出现在胶囊里，至少保留一个。",
+        tabs = listOf("首页", "朋友", "发布", "消息", "我"),
+        enabled = settings.douyinFloatingNavigationEnabled,
+        hidden = settings.hiddenDockTabs,
+        onEnabled = { onUpdate(settings.copy(douyinFloatingNavigationEnabled = it)) },
+        onHidden = { onUpdate(settings.copy(hiddenDockTabs = it)) },
     )
+    val dockOn = settings.douyinFloatingNavigationEnabled
+    Card {
+        SwitchRow(
+            title = "三秒自动隐藏",
+            subtitle = "3 秒没有触摸就把底栏收起，再触摸就回来",
+            checked = settings.douyinIdleAutoHideEnabled,
+            enabled = dockOn,
+            onCheckedChange = { onUpdate(settings.copy(douyinIdleAutoHideEnabled = it)) },
+        )
+        HorizontalDivider()
+        SwitchRow(
+            title = "自动隐藏时收起弹幕",
+            subtitle = "只在三秒自动隐藏打开时生效",
+            checked = settings.douyinCollapseDanmakuEnabled,
+            enabled = dockOn && settings.douyinIdleAutoHideEnabled,
+            onCheckedChange = { onUpdate(settings.copy(douyinCollapseDanmakuEnabled = it)) },
+        )
+        HorizontalDivider()
+        SwitchRow(
+            title = "视频裁切铺满",
+            subtitle = "画面和屏幕同为竖屏或同为横屏时，居中裁切铺满",
+            checked = settings.douyinVideoCropFillEnabled,
+            enabled = dockOn,
+            onCheckedChange = { onUpdate(settings.copy(douyinVideoCropFillEnabled = it)) },
+        )
+        HorizontalDivider()
+        SwitchRow(
+            title = "隐藏系统状态栏",
+            subtitle = "从顶部边缘滑下可以临时呼出",
+            checked = settings.douyinHideStatusBarEnabled,
+            enabled = dockOn,
+            onCheckedChange = { onUpdate(settings.copy(douyinHideStatusBarEnabled = it)) },
+        )
+    }
+    Card {
+        Column(Modifier.padding(vertical = 4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("横向底栏大小", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "${(settings.douyinDockWidthFraction * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Slider(
+                value = settings.douyinDockWidthFraction,
+                onValueChange = {
+                    onUpdate(settings.copy(douyinDockWidthFraction = it.coerceIn(0.7f, 1.3f)))
+                },
+                valueRange = 0.7f..1.3f,
+                enabled = dockOn,
+            )
+            Text(
+                text = "100% 是现在的默认宽度。调小变窄，调大变宽。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    Hint("改完后重启抖音。侧边底栏还没有对应的外屏胶囊，所以没有尺寸滑条。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
 }
 
 @Composable

@@ -148,8 +148,17 @@ internal data class NativeViewBottomBarTarget(
      * > 0: idle hiding instead of scroll hiding. The dock slides away once the screen has not been
      * touched for this long, and the next touch brings it straight back. Video feeds (Douyin) scroll
      * continuously, so direction-driven hiding there just makes the dock flicker on every swipe.
+     * Read on each frame so a settings change applies without recreating the host.
+     * [Long.MAX_VALUE] keeps this path (no scroll-hide) but never actually hides.
      */
-    val idleAutoHideMs: Long = 0L,
+    val idleAutoHideMs: () -> Long = { 0L },
+    /** Fired when the idle-hide state flips. Used by Douyin to collapse on-video chrome. */
+    val onIdleHidden: (Activity, Boolean) -> Unit = { _, _ -> },
+    /**
+     * Width of the floating capsule relative to the default (screen minus 16dp each side).
+     * 1f is the current default. Read during composition.
+     */
+    val dockWidthFraction: () -> Float = { 1f },
     val contentHostResourceName: String? = null,
     /** Removes a host's fixed navigation inset from the page container. */
     val removeContentHostBottomMargin: Boolean = false,
@@ -700,19 +709,27 @@ private class NativeViewBottomBarHost private constructor(
         if (!foreground || !state.visible) {
             scrollVisibility.reset()
             if (scrollHidden) scrollHidden = false
-            if (idleHidden) idleHidden = false
+            publishIdleHidden(false)
             setDockHiddenForTouch(false)
             return
         }
-        if (target.idleAutoHideMs > 0L) {
+        val idleMs = target.idleAutoHideMs()
+        if (idleMs > 0L) {
             if (scrollHidden) scrollHidden = false
-            val next = SystemClock.uptimeMillis() - lastTouchAtMs >= target.idleAutoHideMs
-            if (next != idleHidden) idleHidden = next
+            val next = idleMs != Long.MAX_VALUE &&
+                SystemClock.uptimeMillis() - lastTouchAtMs >= idleMs
+            publishIdleHidden(next)
             setDockHiddenForTouch(idleHidden)
             return
         }
         val next = scrollVisibility.onFrame(SystemClock.uptimeMillis())
         if (next != scrollHidden) scrollHidden = next
+    }
+
+    private fun publishIdleHidden(hidden: Boolean) {
+        if (idleHidden == hidden) return
+        idleHidden = hidden
+        target.onIdleHidden(activity, hidden)
     }
 
     private fun setDockHiddenForTouch(hidden: Boolean) {
@@ -802,11 +819,11 @@ private class NativeViewBottomBarHost private constructor(
 
     fun onTouchEvent(event: MotionEvent) {
         try {
-            if (target.idleAutoHideMs > 0L) {
+            if (target.idleAutoHideMs() > 0L) {
                 // Any touch is activity: restart the idle countdown and pull the dock back in.
                 lastTouchAtMs = SystemClock.uptimeMillis()
                 if (idleHidden) {
-                    idleHidden = false
+                    publishIdleHidden(false)
                     setDockHiddenForTouch(false)
                 }
             }
@@ -838,11 +855,11 @@ private class NativeViewBottomBarHost private constructor(
     fun setForeground(value: Boolean) {
         if (disposed) return
         foreground = value
-        if (value && target.idleAutoHideMs > 0L) {
+        if (value && target.idleAutoHideMs() > 0L) {
             // Coming back from the background must not resume into an already-expired countdown.
             lastTouchAtMs = SystemClock.uptimeMillis()
             if (idleHidden) {
-                idleHidden = false
+                publishIdleHidden(false)
                 setDockHiddenForTouch(false)
             }
         }
@@ -1700,7 +1717,11 @@ private fun NativeViewBottomBarContent(
             end = with(LocalDensity.current) { endPx.toDp() },
         )
     } else {
-        Modifier.padding(start = 16.dp, end = 16.dp)
+        val fraction = target.dockWidthFraction().coerceIn(0.7f, 1.3f)
+        val screen = localConfiguration.screenWidthDp.dp
+        val inner = (screen - 32.dp) * fraction
+        val inset = ((screen - inner) / 2).coerceAtLeast(0.dp)
+        Modifier.padding(horizontal = inset)
     }
     val contentOffsetModifier = if (target.navigationContentOffsetY == 0.dp) {
         Modifier

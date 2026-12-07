@@ -34,12 +34,8 @@ public final class GestureHandlePresets {
 
     private static Map<String, String> moduleApps() {
         Map<String, String> apps = new LinkedHashMap<>();
-        // Apps whose own bottom navigation is replaced by the soft-glass bar: the system pill is
-        // hidden so it does not overlap the injected floating bar.
-        apps.put("com.eg.android.AlipayGphone", HIDE);
-        apps.put("com.xiaomi.smarthome", HIDE);
-        apps.put("com.autonavi.minimap", HIDE);
-        apps.put("tv.danmaku.bili", HIDE);
+        // Douyin's bottom navigation is replaced by the soft-glass bar.
+        apps.put("com.ss.android.ugc.aweme", HIDE);
         return Collections.unmodifiableMap(apps);
     }
 }

@@ -44,9 +44,7 @@ public final class ModuleScopePackage {
      * Targets owned by this standalone module. The gesture-handle "module" preset hides the
      * system pill only for these packages (plus system apps), so unrelated apps stay untouched.
      */
-    public static final Set<String> PACKAGES = Set.of(
-            SYSTEM_UI, PLUGIN, ALIPAY, MI_HOME, AMAP, BILIBILI,
-            TAOBAO, JINGDONG, QQ, QQ_MUSIC, XIAOHONGSHU, WEIBO, DOUYIN);
+    public static final Set<String> PACKAGES = Set.of(SYSTEM_UI, PLUGIN, DOUYIN);
 
     private ModuleScopePackage() {}
 }

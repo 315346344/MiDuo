@@ -18,28 +18,11 @@ import io.github.libxposed.api.XposedModuleInterface;
 /**
  * LSPosed entry point of the standalone soft-glass navigation module.
  *
- * <p>Scope is deliberately limited to four target apps plus SystemUI:
- * <ul>
- *   <li>Alipay — classic launcher tab bar</li>
- *   <li>Mi Home — {@code TabPageIndicatorNew} floating bar</li>
- *   <li>Amap — native {@code LiteTabBar} floating bar</li>
- *   <li>Bilibili — Deadliner soft-glass tab capsule</li>
- *   <li>SystemUI — gesture handle (bottom pill) appearance and reveal behaviour</li>
- * </ul>
+ * <p>App injection is Douyin only. SystemUI still carries the gesture handle and fold hooks.
  */
 public final class MyHyperModifier extends XposedModule {
     private static final String TAG = "SoftGlassNav";
     private static final String SYSTEM_UI = "com.android.systemui";
-    private static final String ALIPAY = "com.eg.android.AlipayGphone";
-    private static final String MI_HOME = "com.xiaomi.smarthome";
-    private static final String AMAP = "com.autonavi.minimap";
-    private static final String BILIBILI = "tv.danmaku.bili";
-    private static final String TAOBAO = "com.taobao.taobao";
-    private static final String JD = "com.jingdong.app.mall";
-    private static final String QQ = "com.tencent.mobileqq";
-    private static final String QQ_MUSIC = "com.tencent.qqmusic";
-    private static final String XIAOHONGSHU = "com.xingin.xhs";
-    private static final String WEIBO = "com.sina.weibo";
     private static final String DOUYIN = "com.ss.android.ugc.aweme";
 
     private static final AtomicBoolean HANDLE_HOOKS_SCHEDULED = new AtomicBoolean();
@@ -59,13 +42,7 @@ public final class MyHyperModifier extends XposedModule {
         String processName = Application.getProcessName();
         if (!packageName.equals(processName)) return;
 
-        if (!ALIPAY.equals(packageName) && !MI_HOME.equals(packageName)
-                && !AMAP.equals(packageName) && !BILIBILI.equals(packageName)
-                && !TAOBAO.equals(packageName) && !JD.equals(packageName)
-                && !QQ.equals(packageName) && !QQ_MUSIC.equals(packageName)
-                && !XIAOHONGSHU.equals(packageName) && !WEIBO.equals(packageName)
-                && !DOUYIN.equals(packageName)
-                && !SYSTEM_UI.equals(packageName)) {
+        if (!DOUYIN.equals(packageName) && !SYSTEM_UI.equals(packageName)) {
             return;
         }
 
@@ -96,34 +73,8 @@ public final class MyHyperModifier extends XposedModule {
 
         ModuleSettings.ensureLoaded();
         ClassLoader classLoader = param.getClassLoader();
-        if (ALIPAY.equals(packageName)) {
-            installSafely(packageName, "支付宝经典底栏",
-                    () -> AlipayHooks.install(this, classLoader));
-        } else if (MI_HOME.equals(packageName)) {
-            installSafely(packageName, "米家悬浮底栏",
-                    () -> MiHomeHooks.install(this, classLoader));
-        } else if (AMAP.equals(packageName)) {
-            installSafely(packageName, "高德地图悬浮底栏",
-                    () -> AmapHooks.install(this, classLoader));
-        } else if (BILIBILI.equals(packageName)) {
-            installSafely(packageName, "哔哩哔哩悬浮底栏",
-                    () -> BilibiliHooks.install(this, classLoader));
-        } else if (TAOBAO.equals(packageName) || JD.equals(packageName)) {
-            installSafely(packageName, "电商悬浮底栏",
-                    () -> EcommerceHooks.install(this, classLoader, packageName));
-        } else if (QQ_MUSIC.equals(packageName)) {
-            installSafely(packageName, "QQ音乐悬浮底栏",
-                    () -> QQMusicHooks.install(this, classLoader));
-        } else if (DOUYIN.equals(packageName)) {
-            installSafely(packageName, "抖音悬浮底栏",
-                    () -> DouyinHooks.install(this, classLoader, packageName));
-        } else if (XIAOHONGSHU.equals(packageName) || WEIBO.equals(packageName)) {
-            installSafely(packageName, "悬浮底栏",
-                    () -> ExtraAppsHooks.install(this, classLoader, packageName));
-        } else {
-            installSafely(packageName, "QQ 悬浮底栏",
-                    () -> SocialHooks.install(this, classLoader, packageName));
-        }
+        installSafely(packageName, "抖音悬浮底栏",
+                () -> DouyinHooks.install(this, classLoader, packageName));
     }
 
     /**

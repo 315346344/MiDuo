@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * Process-local snapshot of the companion app's settings.
  *
  * <p>Trimmed port of the upstream HyperModifier runtime settings: only the keys required by the
- * soft-glass bottom bar adapters (Alipay / Mi Home / Amap / Bilibili) and the gesture handle are
+ * soft-glass bottom bar (Douyin) and the gesture handle are
  * loaded. The loading, retry and change-notification mechanics are kept identical to upstream so
  * the adapters can keep using the same call contract.
  */
@@ -65,58 +65,27 @@ final class ModuleSettings {
     static volatile float gestureHandleTouchAreaDp = GestureHandleTouchArea.DEFAULT_DP;
     static volatile Set<String> gestureHandleScopePackages = Collections.emptySet();
 
-    // ---- Mi Home -----------------------------------------------------------
-    static volatile boolean miHomeFloatingNavigationEnabled =
-            ModuleDefaultValues.MI_HOME_FLOATING_NAVIGATION_ENABLED;
-    static volatile boolean miHomeMiuixIconsEnabled = false;
-    static volatile boolean miHomeNavigationBadgesEnabled = true;
-
-    // ---- Amap --------------------------------------------------------------
-    static volatile boolean amapFloatingNavigationEnabled =
-            ModuleDefaultValues.AMAP_FLOATING_NAVIGATION_ENABLED;
-    static volatile boolean amapMiuixIconsEnabled = false;
-    static volatile boolean amapMonochromeIconsEnabled = true;
-    static volatile boolean amapHideLongPressVoiceTabEnabled =
-            ModuleDefaultValues.AMAP_HIDE_LONG_PRESS_VOICE_TAB_ENABLED;
-
-    // ---- Alipay ------------------------------------------------------------
-    static volatile boolean alipayFloatingNavigationEnabled =
-            ModuleDefaultValues.ALIPAY_FLOATING_NAVIGATION_ENABLED;
-
-    // ---- Bilibili ----------------------------------------------------------
-    static volatile boolean bilibiliFloatingNavigationEnabled =
-            ModuleDefaultValues.BILIBILI_FLOATING_NAVIGATION_ENABLED;
-    static volatile boolean bilibiliNavigationBadgesEnabled = true;
-    static volatile boolean bilibiliHomeTabVisible = true;
-    static volatile boolean bilibiliFollowTabVisible = true;
-    static volatile boolean bilibiliDynamicTabVisible = true;
-    static volatile boolean bilibiliMallTabVisible = true;
-    static volatile boolean bilibiliMineTabVisible = true;
-    static volatile boolean bilibiliPublishButtonVisible = true;
-
-    // ---- Shopping / social ------------------------------------------------
-    // Upstream adapters ship with per-app switches; only the three wired apps are reachable from
-    // the entry point, the rest stay off so an edited preset can never dress up a foreign app.
-    static volatile boolean taobaoFloatingNavigationEnabled = true;
-    static volatile boolean jingdongFloatingNavigationEnabled = true;
-    static volatile boolean qqFloatingNavigationEnabled = true;
-    static volatile boolean qqNavigationBadgesEnabled = true;
-    static volatile boolean pinduoduoFloatingNavigationEnabled = false;
-    static volatile boolean xianyuFloatingNavigationEnabled = false;
-    static volatile boolean douyinMallFloatingNavigationEnabled = false;
-    static volatile boolean cainiaoFloatingNavigationEnabled = false;
-    static volatile boolean weChatFloatingNavigationEnabled = false;
-    static volatile boolean weChatNavigationBadgesEnabled = true;
-
-    // ---- Douyin / Xiaohongshu / Weibo -------------------------------------
+    // ---- Douyin -----------------------------------------------------------
     static volatile boolean douyinFloatingNavigationEnabled = true;
+    static volatile boolean douyinIdleAutoHideEnabled = true;
+    static volatile boolean douyinCollapseDanmakuEnabled = false;
+    static volatile boolean douyinVideoCropFillEnabled = false;
+    static volatile boolean douyinHideStatusBar = false;
+    static volatile float douyinDockWidthFraction = 1f;
     static volatile boolean douyinLiteFloatingNavigationEnabled = false;
-    static volatile boolean xiaohongshuFloatingNavigationEnabled = true;
-    static volatile boolean weiboFloatingNavigationEnabled = true;
+    /** Newline list of `package|label` tabs omitted from the floating capsule. */
+    static volatile String dockHiddenTabs = "";
 
-    // ---- QQ Music ---------------------------------------------------------
-    static volatile boolean qqMusicFloatingNavigationEnabled =
-            ModuleDefaultValues.QQ_MUSIC_FLOATING_NAVIGATION_ENABLED;
+    static boolean dockTabVisible(String packageName, String label) {
+        if (packageName == null || label == null || dockHiddenTabs == null || dockHiddenTabs.isEmpty()) {
+            return true;
+        }
+        String needle = packageName + "|" + label;
+        for (String line : dockHiddenTabs.split("\n")) {
+            if (needle.equals(line.trim())) return false;
+        }
+        return true;
+    }
 
     private ModuleSettings() {
     }
@@ -332,75 +301,18 @@ final class ModuleSettings {
                     "hyper_glassify_hidden_navigation_lift",
                     ModuleDefaultValues.HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT)));
 
-            miHomeFloatingNavigationEnabled = values.getBoolean(
-                    "mi_home_floating_navigation_enabled",
-                    ModuleDefaultValues.MI_HOME_FLOATING_NAVIGATION_ENABLED);
-            miHomeMiuixIconsEnabled = values.getBoolean("mi_home_miuix_icons_enabled", false);
-            miHomeNavigationBadgesEnabled = values.getBoolean(
-                    "mi_home_navigation_badges_enabled", true);
-
-            amapFloatingNavigationEnabled = values.getBoolean(
-                    "amap_floating_navigation_enabled",
-                    ModuleDefaultValues.AMAP_FLOATING_NAVIGATION_ENABLED);
-            amapMiuixIconsEnabled = values.getBoolean("amap_miuix_icons_enabled", false);
-            amapMonochromeIconsEnabled = values.getBoolean("amap_monochrome_icons_enabled", true);
-            amapHideLongPressVoiceTabEnabled = values.getBoolean(
-                    "amap_hide_long_press_voice_tab_enabled",
-                    ModuleDefaultValues.AMAP_HIDE_LONG_PRESS_VOICE_TAB_ENABLED);
-
-            alipayFloatingNavigationEnabled = values.getBoolean(
-                    "alipay_floating_navigation_enabled",
-                    ModuleDefaultValues.ALIPAY_FLOATING_NAVIGATION_ENABLED);
-
-            bilibiliFloatingNavigationEnabled = values.getBoolean(
-                    "bilibili_floating_navigation_enabled",
-                    ModuleDefaultValues.BILIBILI_FLOATING_NAVIGATION_ENABLED);
-            bilibiliNavigationBadgesEnabled = values.getBoolean(
-                    "bilibili_navigation_badges_enabled", true);
-            bilibiliHomeTabVisible = values.getBoolean("bilibili_home_tab_visible", true);
-            bilibiliFollowTabVisible = values.getBoolean("bilibili_follow_tab_visible", true);
-            bilibiliDynamicTabVisible = values.getBoolean("bilibili_dynamic_tab_visible", true);
-            bilibiliMallTabVisible = values.getBoolean("bilibili_mall_tab_visible", true);
-            bilibiliMineTabVisible = values.getBoolean("bilibili_mine_tab_visible", true);
-            bilibiliPublishButtonVisible = values.getBoolean("bilibili_publish_button_visible", true);
-
-            // ---- 购物 / 社交 / 短视频 ----
-            // 这些开关以前只存在于上游预设里，本模块的读取路径没有接，等于永远走默认值。
-            // 设置页（底栏标签页）现在会写这些 key，所以这里必须同步读出来。
-            taobaoFloatingNavigationEnabled = values.getBoolean(
-                    "taobao_floating_navigation_enabled",
-                    ModuleDefaultValues.TAOBAO_FLOATING_NAVIGATION_ENABLED);
-            jingdongFloatingNavigationEnabled = values.getBoolean(
-                    "jingdong_floating_navigation_enabled",
-                    ModuleDefaultValues.JINGDONG_FLOATING_NAVIGATION_ENABLED);
-            qqFloatingNavigationEnabled = values.getBoolean(
-                    "qq_floating_navigation_enabled",
-                    ModuleDefaultValues.QQ_FLOATING_NAVIGATION_ENABLED);
-            qqNavigationBadgesEnabled = values.getBoolean("qq_navigation_badges_enabled", true);
-            pinduoduoFloatingNavigationEnabled = values.getBoolean(
-                    "pinduoduo_floating_navigation_enabled", false);
-            xianyuFloatingNavigationEnabled = values.getBoolean(
-                    "xianyu_floating_navigation_enabled", false);
-            douyinMallFloatingNavigationEnabled = values.getBoolean(
-                    "douyin_mall_floating_navigation_enabled", false);
-            cainiaoFloatingNavigationEnabled = values.getBoolean(
-                    "cainiao_floating_navigation_enabled", false);
-            weChatFloatingNavigationEnabled = values.getBoolean(
-                    "wechat_floating_navigation_enabled", false);
-            weChatNavigationBadgesEnabled = values.getBoolean(
-                    "wechat_navigation_badges_enabled", true);
             douyinFloatingNavigationEnabled = values.getBoolean(
                     "douyin_floating_navigation_enabled",
                     ModuleDefaultValues.DOUYIN_FLOATING_NAVIGATION_ENABLED);
+            douyinIdleAutoHideEnabled = values.getBoolean("douyin_idle_auto_hide_enabled", true);
+            douyinCollapseDanmakuEnabled = values.getBoolean("douyin_collapse_danmaku_enabled", false);
+            douyinVideoCropFillEnabled = values.getBoolean("douyin_video_crop_fill_enabled", false);
+            douyinHideStatusBar = values.getBoolean("douyin_hide_status_bar", false);
+            douyinDockWidthFraction = values.getFloat("douyin_dock_width_fraction", 1f);
             douyinLiteFloatingNavigationEnabled = values.getBoolean(
                     "douyin_lite_floating_navigation_enabled", false);
-            xiaohongshuFloatingNavigationEnabled = values.getBoolean(
-                    "xiaohongshu_floating_navigation_enabled", true);
-            weiboFloatingNavigationEnabled = values.getBoolean(
-                    "weibo_floating_navigation_enabled", true);
-            qqMusicFloatingNavigationEnabled = values.getBoolean(
-                    "qq_music_floating_navigation_enabled",
-                    ModuleDefaultValues.QQ_MUSIC_FLOATING_NAVIGATION_ENABLED);
+            String hidden = values.getString("dock_hidden_tabs", "");
+            dockHiddenTabs = hidden == null ? "" : hidden;
 
             String token = values.getString("diagnostic_token", "");
             diagnosticToken = token == null ? "" : token;

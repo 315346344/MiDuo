@@ -46,6 +46,9 @@ internal object DouyinFloatingNavigation {
             },
             tabClassNames = setOf("com.ss.android.ugc.aweme.homepage.tab.ui.bottom.BottomTab"),
             fallbackLabels = listOf("首页", "朋友", "发布", "消息", "我"),
+            tabVisible = { label, _ ->
+                ModuleSettings.dockTabVisible(DouyinTargetPolicy.packageName(), label)
+            },
             enabled = DouyinTargetPolicy::enabled,
             useMiuixIcons = { true }, useMonochromeIcons = { true }, showBadges = { false },
             fallbackIcon = { label, _ ->
@@ -132,9 +135,15 @@ internal object DouyinFloatingNavigation {
             glassTintAlpha =
                 if (DouyinTargetPolicy.packageName() == ModuleScopePackage.DOUYIN_LITE) 0.58f else null,
             stableNavigationInset = true,
-            // 抖音的视频流一直在滚，按滚动方向隐藏会让底栏每划一下闪一次；改成「5 秒没碰屏幕
-            // 就收起来，手指一落下就回来」。首页、发现这类全屏内容页正是这个诉求。
-            idleAutoHideMs = 5_000L,
+            // 视频流一直在滚，按滚动方向隐藏会让底栏每划一下闪一次。
+            // 打开时 3 秒无触摸收起；关闭时仍走这条路径（MAX_VALUE），避免退回滚动隐藏。
+            idleAutoHideMs = {
+                if (ModuleSettings.douyinIdleAutoHideEnabled) 3_000L else Long.MAX_VALUE
+            },
+            onIdleHidden = { activity, hidden ->
+                DouyinPlaybackChrome.onDockIdleHidden(activity, hidden)
+            },
+            dockWidthFraction = { ModuleSettings.douyinDockWidthFraction },
             lateAttachWindowMs = 30_000L,
             onAttachDiagnostic = { detail ->
                 val packageName = DouyinTargetPolicy.packageName()
@@ -401,6 +410,7 @@ internal object DouyinFloatingNavigation {
             if (host.isDestroyed || host.isFinishing) return
             val enabled = DouyinTargetPolicy.enabled()
             setImmersive(enabled)
+            DouyinPlaybackChrome.applyStatusBar(host, enabled && ModuleSettings.douyinHideStatusBar)
             DouyinFeedExpansion.setEnabled(host, enabled)
             if (!DouyinTargetPolicy.enabled()) {
                 delegate.dispose(host)

@@ -24,44 +24,16 @@ data class ModifierSettings(
     // Shared glass geometry
     val hyperGlassifyHiddenNavigationLift: Float =
         ModuleDefaultValues.HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
-    // Mi Home
-    val miHomeFloatingNavigationEnabled: Boolean =
-        ModuleDefaultValues.MI_HOME_FLOATING_NAVIGATION_ENABLED,
-    val miHomeMiuixIconsEnabled: Boolean = false,
-    val miHomeNavigationBadgesEnabled: Boolean = true,
-    // Amap
-    val amapFloatingNavigationEnabled: Boolean =
-        ModuleDefaultValues.AMAP_FLOATING_NAVIGATION_ENABLED,
-    val amapMiuixIconsEnabled: Boolean = false,
-    val amapMonochromeIconsEnabled: Boolean = true,
-    val amapHideLongPressVoiceTabEnabled: Boolean =
-        ModuleDefaultValues.AMAP_HIDE_LONG_PRESS_VOICE_TAB_ENABLED,
-    // Alipay
-    val alipayFloatingNavigationEnabled: Boolean =
-        ModuleDefaultValues.ALIPAY_FLOATING_NAVIGATION_ENABLED,
-    // Bilibili
-    val bilibiliFloatingNavigationEnabled: Boolean =
-        ModuleDefaultValues.BILIBILI_FLOATING_NAVIGATION_ENABLED,
-    val bilibiliNavigationBadgesEnabled: Boolean = true,
-    val bilibiliHomeTabVisible: Boolean = true,
-    val bilibiliFollowTabVisible: Boolean = true,
-    val bilibiliDynamicTabVisible: Boolean = true,
-    val bilibiliMallTabVisible: Boolean = true,
-    val bilibiliMineTabVisible: Boolean = true,
-    val bilibiliPublishButtonVisible: Boolean = true,
-    // Extra dock apps (same keys ModuleSettings reads in target processes)
-    val taobaoFloatingNavigationEnabled: Boolean =
-        ModuleDefaultValues.TAOBAO_FLOATING_NAVIGATION_ENABLED,
-    val jingdongFloatingNavigationEnabled: Boolean =
-        ModuleDefaultValues.JINGDONG_FLOATING_NAVIGATION_ENABLED,
-    val qqFloatingNavigationEnabled: Boolean =
-        ModuleDefaultValues.QQ_FLOATING_NAVIGATION_ENABLED,
-    val qqMusicFloatingNavigationEnabled: Boolean =
-        ModuleDefaultValues.QQ_MUSIC_FLOATING_NAVIGATION_ENABLED,
-    val xiaohongshuFloatingNavigationEnabled: Boolean = true,
-    val weiboFloatingNavigationEnabled: Boolean = true,
     val douyinFloatingNavigationEnabled: Boolean =
         ModuleDefaultValues.DOUYIN_FLOATING_NAVIGATION_ENABLED,
+    val douyinIdleAutoHideEnabled: Boolean = true,
+    val douyinCollapseDanmakuEnabled: Boolean = false,
+    val douyinVideoCropFillEnabled: Boolean = false,
+    val douyinHideStatusBarEnabled: Boolean = false,
+    /** 1f is the default capsule width. Clamped to 0.7..1.3 in the dock layout. */
+    val douyinDockWidthFraction: Float = 1f,
+    /** Hidden capsule tabs, each entry `packageName|label`. Absent means visible. */
+    val hiddenDockTabs: Set<String> = emptySet(),
 )
 
 object ModifierSettingsStore {
@@ -79,33 +51,13 @@ object ModifierSettingsStore {
     private const val KEY_GESTURE_HANDLE_SCOPE_PACKAGES = "gesture_handle_scope_packages"
     private const val KEY_NAVIGATION_LIFT = "hyper_glassify_hidden_navigation_lift"
 
-    private const val KEY_MI_HOME_ENABLED = "mi_home_floating_navigation_enabled"
-    private const val KEY_MI_HOME_MIUIX_ICONS = "mi_home_miuix_icons_enabled"
-    private const val KEY_MI_HOME_BADGES = "mi_home_navigation_badges_enabled"
-
-    private const val KEY_AMAP_ENABLED = "amap_floating_navigation_enabled"
-    private const val KEY_AMAP_MIUIX_ICONS = "amap_miuix_icons_enabled"
-    private const val KEY_AMAP_MONOCHROME_ICONS = "amap_monochrome_icons_enabled"
-    private const val KEY_AMAP_HIDE_VOICE_TAB = "amap_hide_long_press_voice_tab_enabled"
-
-    private const val KEY_ALIPAY_ENABLED = "alipay_floating_navigation_enabled"
-
-    private const val KEY_BILIBILI_ENABLED = "bilibili_floating_navigation_enabled"
-    private const val KEY_BILIBILI_BADGES = "bilibili_navigation_badges_enabled"
-    private const val KEY_BILIBILI_HOME = "bilibili_home_tab_visible"
-    private const val KEY_BILIBILI_FOLLOW = "bilibili_follow_tab_visible"
-    private const val KEY_BILIBILI_DYNAMIC = "bilibili_dynamic_tab_visible"
-    private const val KEY_BILIBILI_MALL = "bilibili_mall_tab_visible"
-    private const val KEY_BILIBILI_MINE = "bilibili_mine_tab_visible"
-    private const val KEY_BILIBILI_PUBLISH = "bilibili_publish_button_visible"
-
-    private const val KEY_TAOBAO_ENABLED = "taobao_floating_navigation_enabled"
-    private const val KEY_JINGDONG_ENABLED = "jingdong_floating_navigation_enabled"
-    private const val KEY_QQ_ENABLED = "qq_floating_navigation_enabled"
-    private const val KEY_QQ_MUSIC_ENABLED = "qq_music_floating_navigation_enabled"
-    private const val KEY_XIAOHONGSHU_ENABLED = "xiaohongshu_floating_navigation_enabled"
-    private const val KEY_WEIBO_ENABLED = "weibo_floating_navigation_enabled"
     private const val KEY_DOUYIN_ENABLED = "douyin_floating_navigation_enabled"
+    private const val KEY_DOUYIN_IDLE_HIDE = "douyin_idle_auto_hide_enabled"
+    private const val KEY_DOUYIN_COLLAPSE_DANMAKU = "douyin_collapse_danmaku_enabled"
+    private const val KEY_DOUYIN_VIDEO_CROP = "douyin_video_crop_fill_enabled"
+    private const val KEY_DOUYIN_HIDE_STATUS = "douyin_hide_status_bar"
+    private const val KEY_DOUYIN_DOCK_WIDTH = "douyin_dock_width_fraction"
+    private const val KEY_HIDDEN_DOCK_TABS = "dock_hidden_tabs"
 
     private val syncQueue = SettingsSyncQueue()
 
@@ -133,67 +85,25 @@ object ModifierSettingsStore {
                 KEY_NAVIGATION_LIFT,
                 ModuleDefaultValues.HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
             ),
-            miHomeFloatingNavigationEnabled = preferences.getBoolean(
-                KEY_MI_HOME_ENABLED,
-                ModuleDefaultValues.MI_HOME_FLOATING_NAVIGATION_ENABLED,
-            ),
-            miHomeMiuixIconsEnabled = preferences.getBoolean(KEY_MI_HOME_MIUIX_ICONS, false),
-            miHomeNavigationBadgesEnabled = preferences.getBoolean(KEY_MI_HOME_BADGES, true),
-            amapFloatingNavigationEnabled = preferences.getBoolean(
-                KEY_AMAP_ENABLED,
-                ModuleDefaultValues.AMAP_FLOATING_NAVIGATION_ENABLED,
-            ),
-            amapMiuixIconsEnabled = preferences.getBoolean(KEY_AMAP_MIUIX_ICONS, false),
-            amapMonochromeIconsEnabled = preferences.getBoolean(KEY_AMAP_MONOCHROME_ICONS, true),
-            amapHideLongPressVoiceTabEnabled = preferences.getBoolean(
-                KEY_AMAP_HIDE_VOICE_TAB,
-                ModuleDefaultValues.AMAP_HIDE_LONG_PRESS_VOICE_TAB_ENABLED,
-            ),
-            alipayFloatingNavigationEnabled = preferences.getBoolean(
-                KEY_ALIPAY_ENABLED,
-                ModuleDefaultValues.ALIPAY_FLOATING_NAVIGATION_ENABLED,
-            ),
-            bilibiliFloatingNavigationEnabled = preferences.getBoolean(
-                KEY_BILIBILI_ENABLED,
-                ModuleDefaultValues.BILIBILI_FLOATING_NAVIGATION_ENABLED,
-            ),
-            bilibiliNavigationBadgesEnabled = preferences.getBoolean(KEY_BILIBILI_BADGES, true),
-            bilibiliHomeTabVisible = preferences.getBoolean(KEY_BILIBILI_HOME, true),
-            bilibiliFollowTabVisible = preferences.getBoolean(KEY_BILIBILI_FOLLOW, true),
-            bilibiliDynamicTabVisible = preferences.getBoolean(KEY_BILIBILI_DYNAMIC, true),
-            bilibiliMallTabVisible = preferences.getBoolean(KEY_BILIBILI_MALL, true),
-            bilibiliMineTabVisible = preferences.getBoolean(KEY_BILIBILI_MINE, true),
-            bilibiliPublishButtonVisible = preferences.getBoolean(KEY_BILIBILI_PUBLISH, true),
-            taobaoFloatingNavigationEnabled = preferences.getBoolean(
-                KEY_TAOBAO_ENABLED,
-                ModuleDefaultValues.TAOBAO_FLOATING_NAVIGATION_ENABLED,
-            ),
-            jingdongFloatingNavigationEnabled = preferences.getBoolean(
-                KEY_JINGDONG_ENABLED,
-                ModuleDefaultValues.JINGDONG_FLOATING_NAVIGATION_ENABLED,
-            ),
-            qqFloatingNavigationEnabled = preferences.getBoolean(
-                KEY_QQ_ENABLED,
-                ModuleDefaultValues.QQ_FLOATING_NAVIGATION_ENABLED,
-            ),
-            qqMusicFloatingNavigationEnabled = preferences.getBoolean(
-                KEY_QQ_MUSIC_ENABLED,
-                ModuleDefaultValues.QQ_MUSIC_FLOATING_NAVIGATION_ENABLED,
-            ),
-            xiaohongshuFloatingNavigationEnabled = preferences.getBoolean(
-                KEY_XIAOHONGSHU_ENABLED,
-                true,
-            ),
-            weiboFloatingNavigationEnabled = preferences.getBoolean(
-                KEY_WEIBO_ENABLED,
-                true,
-            ),
             douyinFloatingNavigationEnabled = preferences.getBoolean(
                 KEY_DOUYIN_ENABLED,
                 ModuleDefaultValues.DOUYIN_FLOATING_NAVIGATION_ENABLED,
             ),
+            douyinIdleAutoHideEnabled = preferences.getBoolean(KEY_DOUYIN_IDLE_HIDE, true),
+            douyinCollapseDanmakuEnabled = preferences.getBoolean(KEY_DOUYIN_COLLAPSE_DANMAKU, false),
+            douyinVideoCropFillEnabled = preferences.getBoolean(KEY_DOUYIN_VIDEO_CROP, false),
+            douyinHideStatusBarEnabled = preferences.getBoolean(KEY_DOUYIN_HIDE_STATUS, false),
+            douyinDockWidthFraction = preferences.getFloat(KEY_DOUYIN_DOCK_WIDTH, 1f)
+                .coerceIn(0.7f, 1.3f),
+            hiddenDockTabs = decodeHiddenTabs(preferences.getString(KEY_HIDDEN_DOCK_TABS, "")),
         )
     }
+
+    private fun decodeHiddenTabs(raw: String?): Set<String> =
+        raw.orEmpty().lineSequence().map { it.trim() }.filter { '|' in it }.toSet()
+
+    private fun encodeHiddenTabs(tabs: Set<String>): String =
+        tabs.asSequence().map { it.trim() }.filter { '|' in it }.distinct().sorted().joinToString("\n")
 
     fun save(context: Context, value: ModifierSettings) {
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -210,29 +120,13 @@ object ModifierSettingsStore {
             .putFloat(KEY_GESTURE_HANDLE_TOUCH_AREA_DP,
                 GestureHandleTouchArea.normalize(value.gestureHandleTouchAreaDp))
             .putFloat(KEY_NAVIGATION_LIFT, value.hyperGlassifyHiddenNavigationLift)
-            .putBoolean(KEY_MI_HOME_ENABLED, value.miHomeFloatingNavigationEnabled)
-            .putBoolean(KEY_MI_HOME_MIUIX_ICONS, value.miHomeMiuixIconsEnabled)
-            .putBoolean(KEY_MI_HOME_BADGES, value.miHomeNavigationBadgesEnabled)
-            .putBoolean(KEY_AMAP_ENABLED, value.amapFloatingNavigationEnabled)
-            .putBoolean(KEY_AMAP_MIUIX_ICONS, value.amapMiuixIconsEnabled)
-            .putBoolean(KEY_AMAP_MONOCHROME_ICONS, value.amapMonochromeIconsEnabled)
-            .putBoolean(KEY_AMAP_HIDE_VOICE_TAB, value.amapHideLongPressVoiceTabEnabled)
-            .putBoolean(KEY_ALIPAY_ENABLED, value.alipayFloatingNavigationEnabled)
-            .putBoolean(KEY_BILIBILI_ENABLED, value.bilibiliFloatingNavigationEnabled)
-            .putBoolean(KEY_BILIBILI_BADGES, value.bilibiliNavigationBadgesEnabled)
-            .putBoolean(KEY_BILIBILI_HOME, value.bilibiliHomeTabVisible)
-            .putBoolean(KEY_BILIBILI_FOLLOW, value.bilibiliFollowTabVisible)
-            .putBoolean(KEY_BILIBILI_DYNAMIC, value.bilibiliDynamicTabVisible)
-            .putBoolean(KEY_BILIBILI_MALL, value.bilibiliMallTabVisible)
-            .putBoolean(KEY_BILIBILI_MINE, value.bilibiliMineTabVisible)
-            .putBoolean(KEY_BILIBILI_PUBLISH, value.bilibiliPublishButtonVisible)
-            .putBoolean(KEY_TAOBAO_ENABLED, value.taobaoFloatingNavigationEnabled)
-            .putBoolean(KEY_JINGDONG_ENABLED, value.jingdongFloatingNavigationEnabled)
-            .putBoolean(KEY_QQ_ENABLED, value.qqFloatingNavigationEnabled)
-            .putBoolean(KEY_QQ_MUSIC_ENABLED, value.qqMusicFloatingNavigationEnabled)
-            .putBoolean(KEY_XIAOHONGSHU_ENABLED, value.xiaohongshuFloatingNavigationEnabled)
-            .putBoolean(KEY_WEIBO_ENABLED, value.weiboFloatingNavigationEnabled)
             .putBoolean(KEY_DOUYIN_ENABLED, value.douyinFloatingNavigationEnabled)
+            .putBoolean(KEY_DOUYIN_IDLE_HIDE, value.douyinIdleAutoHideEnabled)
+            .putBoolean(KEY_DOUYIN_COLLAPSE_DANMAKU, value.douyinCollapseDanmakuEnabled)
+            .putBoolean(KEY_DOUYIN_VIDEO_CROP, value.douyinVideoCropFillEnabled)
+            .putBoolean(KEY_DOUYIN_HIDE_STATUS, value.douyinHideStatusBarEnabled)
+            .putFloat(KEY_DOUYIN_DOCK_WIDTH, value.douyinDockWidthFraction.coerceIn(0.7f, 1.3f))
+            .putString(KEY_HIDDEN_DOCK_TABS, encodeHiddenTabs(value.hiddenDockTabs))
         check(editor.commit()) { "无法保存设置" }
         syncRemotePreferences(context)
     }
