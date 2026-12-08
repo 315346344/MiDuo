@@ -4,6 +4,10 @@
 
 Mi Duo 从 **0.1.0-miduo** 起作为独立产品线记录。以下 1.1.x 条目保留自 MIDUO 模板上游历史，便于对照玻璃底栏演进。
 
+## 0.1.36-miduo (37)
+
+- 「视频裁切铺满」增加 `MiDuo-Crop` 诊断日志（登记/跳过/铺满原因），KeepSurface 构造即跟踪，布局变化也重试缩放，方便 adb logcat 定位。
+
 ## 0.1.35-miduo (36)
 
 - 修复「视频裁切铺满」在折叠宽屏上无效：抖音把 TextureView 收成 9:16、黑边在父布局，改用相对窗口 `setScaleX/Y` 铺满（并关闭父级 clip），不再只靠 `setTransform`。

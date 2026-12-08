@@ -11,22 +11,24 @@ import java.lang.reflect.Modifier;
 import java.util.Set;
 import java.util.Collections;
 import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 
 /**
  * Feed TextureView center-crop fill. On fold/wide portrait panels Douyin often lays the
  * TextureView out as 9:16 with black bars on the parent; {@code setTransform} cannot remove
- * those — cover with {@code setScaleX/Y} against the root (same approach as 18duo XHS crop).
+ * those — cover by scaling the TextureView against the window with {@code setScaleX/Y}.
  * Factory class is obfuscated per release ({@code X.0Esm} / {@code X.0GO1}).
  */
 final class DouyinPlayerTextureHooks {
-    private static final String TAG = "MyHyperModifier";
+    private static final String TAG = "MiDuo-Crop";
     private static final ThreadLocal<Integer> FEED = ThreadLocal.withInitial(() -> 0);
     private static boolean reported;
     private static final Set<TextureView> TEXTURES = Collections.newSetFromMap(new WeakHashMap<>());
     private static final WeakHashMap<SurfaceTexture, int[]> BUFFER_SIZES = new WeakHashMap<>();
     private static final ThreadLocal<Boolean> CROPPING = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private static final AtomicLong LAST_DIAG_MS = new AtomicLong();
     private static final String[] FACTORIES = {
             "X.0Esm", // 41.4.0 (410401)
             "X.0GO1", // 40.7.0
@@ -41,7 +43,7 @@ final class DouyinPlayerTextureHooks {
                         NativeGpuBackdrop.onNativeTextureFrame(texture);
                         CROPPING.set(Boolean.TRUE);
                         try {
-                            applyCenterCrop(texture);
+                            applyCenterCrop(texture, "frame");
                         } finally {
                             CROPPING.set(Boolean.FALSE);
                         }
@@ -68,7 +70,7 @@ final class DouyinPlayerTextureHooks {
                     if (!DouyinTargetPolicy.enabled())
                         return chain.proceed();
                     Object result = withFeedDepth(chain);
-                    trackPlayerTexture(chain.getThisObject(), videoView);
+                    trackPlayerTexture(chain.getThisObject(), videoView, "feed-init");
                     return result;
                 });
         module.hook(create).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
@@ -77,14 +79,17 @@ final class DouyinPlayerTextureHooks {
             Object result = chain.proceed(new Object[] {chain.getArg(0), false});
             Object view = result == null ? null : output.invoke(result);
             if (view instanceof TextureView) {
-                trackTexture((TextureView) view);
+                trackTexture((TextureView) view, "factory");
                 if (!reported) {
                     reported = true;
-                    Log.w(TAG, "Douyin native feed texture selected (" + factoryName + ")");
+                    Log.w(TAG, "factory ready " + factoryName);
                 }
+            } else {
+                diag("factory-miss view=" + (view == null ? "null" : view.getClass().getName()));
             }
             return result;
         });
+        // Track feed KeepSurface views even when recycle skips the factory (no FEED gate).
         try {
             Class<?> keep = Class.forName(
                     "com.ss.android.ugc.playerkit.videoview.KeepSurfaceTextureView", false, loader);
@@ -92,13 +97,15 @@ final class DouyinPlayerTextureHooks {
                 module.hook(constructor).setId("douyin-feed-texture-ctor-" + constructor.getParameterCount())
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                             Object result = chain.proceed();
-                            if (FEED.get() > 0 && result instanceof TextureView)
-                                trackTexture((TextureView) result);
+                            if (result instanceof TextureView)
+                                trackTexture((TextureView) result, "keep-ctor");
                             return result;
                         });
             }
         } catch (ClassNotFoundException ignored) {
         }
+        Log.w(TAG, "hooks installed factory=" + factoryName
+                + " cropEnabled=" + ModuleSettings.douyinVideoCropFillEnabled);
     }
 
     private static Object withFeedDepth(XposedInterface.Chain chain) throws Throwable {
@@ -112,16 +119,20 @@ final class DouyinPlayerTextureHooks {
         }
     }
 
-    private static void trackPlayerTexture(Object player, Method videoView) {
+    private static void trackPlayerTexture(Object player, Method videoView, String why) {
         try {
             Object view = videoView.invoke(player);
             if (view instanceof TextureView) {
-                trackTexture((TextureView) view);
+                trackTexture((TextureView) view, why);
             } else if (view instanceof View) {
                 TextureView nested = findTexture((View) view, 0);
-                if (nested != null) trackTexture(nested);
+                if (nested != null) trackTexture(nested, why + "-nested");
+                else diag(why + " miss type=" + view.getClass().getName());
+            } else {
+                diag(why + " miss view=" + view);
             }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            diag(why + " error " + error.getClass().getSimpleName());
         }
     }
 
@@ -136,46 +147,79 @@ final class DouyinPlayerTextureHooks {
         return null;
     }
 
-    private static void trackTexture(TextureView texture) {
+    private static void trackTexture(TextureView texture, String why) {
         texture.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             public void onViewAttachedToWindow(View view) { TEXTURES.add((TextureView) view); }
             public void onViewDetachedFromWindow(View view) { TEXTURES.remove((TextureView) view); }
         });
+        texture.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (!TEXTURES.contains(texture) || Boolean.TRUE.equals(CROPPING.get())) return;
+            CROPPING.set(Boolean.TRUE);
+            try {
+                applyCenterCrop(texture, "layout");
+            } finally {
+                CROPPING.set(Boolean.FALSE);
+            }
+        });
         TEXTURES.add(texture);
+        diag("track " + why + " " + texture.getClass().getSimpleName()
+                + " " + texture.getWidth() + "x" + texture.getHeight()
+                + " tracked=" + TEXTURES.size());
     }
 
-    private static void applyCenterCrop(TextureView texture) {
+    private static void applyCenterCrop(TextureView texture, String why) {
         if (!ModuleSettings.douyinVideoCropFillEnabled) {
             resetCoverScale(texture);
+            return;
+        }
+        if (!looksLikeFeed(texture)) {
+            diagSkip(why, texture, "not-feed-sized", null, null, 0f);
             return;
         }
         int texW = texture.getWidth();
         int texH = texture.getHeight();
         if (texW < 2 || texH < 2) return;
 
-        // Parent-level bars: TextureView is already video-sized; scale it to cover the window.
         int[] cover = coverSize(texture);
+        float coverScale = 0f;
         if (cover != null) {
-            float coverScale = Math.max(cover[0] / (float) texW, cover[1] / (float) texH);
+            coverScale = Math.max(cover[0] / (float) texW, cover[1] / (float) texH);
             if (coverScale > 1.02f) {
                 unclipParents(texture);
                 texture.setPivotX(texW / 2f);
                 texture.setPivotY(texH / 2f);
                 if (Math.abs(texture.getScaleX() - coverScale) > 0.01f) texture.setScaleX(coverScale);
                 if (Math.abs(texture.getScaleY() - coverScale) > 0.01f) texture.setScaleY(coverScale);
+                diagApply(why, texture, cover, coverScale, "scale");
             }
         }
 
-        // In-view bars: buffer aspect differs from the TextureView layout.
         int[] buffer = bufferSize(texture.getSurfaceTexture());
-        if (buffer == null) return;
+        if (buffer == null) {
+            if (coverScale <= 1.02f) diagSkip(why, texture, "no-buffer", cover, null, coverScale);
+            return;
+        }
         float scale = Math.max(texW / (float) buffer[0], texH / (float) buffer[1]);
         float sx = buffer[0] * scale / texW;
         float sy = buffer[1] * scale / texH;
-        if (Math.abs(sx - 1f) < 0.02f && Math.abs(sy - 1f) < 0.02f) return;
+        if (Math.abs(sx - 1f) < 0.02f && Math.abs(sy - 1f) < 0.02f) {
+            if (coverScale <= 1.02f) diagSkip(why, texture, "already-filled", cover, buffer, coverScale);
+            return;
+        }
         Matrix matrix = new Matrix();
         matrix.setScale(sx, sy, texW / 2f, texH / 2f);
         texture.setTransform(matrix);
+        diagApply(why, texture, cover, coverScale, "transform sx=" + sx + " sy=" + sy
+                + " buf=" + buffer[0] + "x" + buffer[1]);
+    }
+
+    private static boolean looksLikeFeed(TextureView texture) {
+        int w = texture.getWidth();
+        int h = texture.getHeight();
+        if (w < 64 || h < 64) return false;
+        View root = texture.getRootView();
+        if (root == null || root.getWidth() < 2 || root.getHeight() < 2) return true;
+        return (long) w * h >= (long) root.getWidth() * root.getHeight() / 5L;
     }
 
     private static void resetCoverScale(TextureView texture) {
@@ -183,7 +227,6 @@ final class DouyinPlayerTextureHooks {
         if (texture.getScaleY() != 1f) texture.setScaleY(1f);
     }
 
-    /** Prefer root window size; fall back to the largest ancestor still larger than the texture. */
     private static int[] coverSize(TextureView texture) {
         View root = texture.getRootView();
         if (root != null && root.getWidth() > texture.getWidth() + 2 && root.getHeight() > 2)
@@ -239,6 +282,41 @@ final class DouyinPlayerTextureHooks {
         } catch (ReflectiveOperationException | RuntimeException ignored) {
         }
         return null;
+    }
+
+    private static void diagApply(String why, TextureView texture, int[] cover, float coverScale, String detail) {
+        if (!diagAllowed()) return;
+        Log.w(TAG, "apply " + why + " tex=" + texture.getWidth() + "x" + texture.getHeight()
+                + " cover=" + (cover == null ? "-" : cover[0] + "x" + cover[1])
+                + " scaleX=" + texture.getScaleX() + " want=" + coverScale
+                + " " + detail
+                + " enabled=" + ModuleSettings.douyinVideoCropFillEnabled
+                + " tracked=" + TEXTURES.size());
+    }
+
+    private static void diagSkip(String why, TextureView texture, String reason, int[] cover,
+            int[] buffer, float coverScale) {
+        if (!diagAllowed()) return;
+        Log.w(TAG, "skip " + why + " reason=" + reason
+                + " tex=" + texture.getWidth() + "x" + texture.getHeight()
+                + " cover=" + (cover == null ? "-" : cover[0] + "x" + cover[1])
+                + " buf=" + (buffer == null ? "-" : buffer[0] + "x" + buffer[1])
+                + " coverScale=" + coverScale
+                + " scaleX=" + texture.getScaleX()
+                + " enabled=" + ModuleSettings.douyinVideoCropFillEnabled
+                + " tracked=" + TEXTURES.size());
+    }
+
+    private static void diag(String message) {
+        if (!diagAllowed()) return;
+        Log.w(TAG, message);
+    }
+
+    private static boolean diagAllowed() {
+        long now = android.os.SystemClock.uptimeMillis();
+        long prev = LAST_DIAG_MS.get();
+        if (now - prev < 1000L) return false;
+        return LAST_DIAG_MS.compareAndSet(prev, now);
     }
 
     private static Method findFactory(ClassLoader loader) {
