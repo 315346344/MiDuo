@@ -307,7 +307,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
         HorizontalDivider()
         SwitchRow(
             title = "视频裁切铺满",
-            subtitle = "等比居中裁切铺满画面（含竖屏看横屏片，左右黑边会裁掉）",
+            subtitle = "相对屏幕等比放大裁切铺满（折叠宽屏上的竖屏片左右黑边也会去掉）",
             checked = settings.douyinVideoCropFillEnabled,
             onCheckedChange = { onUpdate(settings.copy(douyinVideoCropFillEnabled = it)) },
         )

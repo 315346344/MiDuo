@@ -15,8 +15,10 @@ import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 
 /**
- * Feed TextureView center-crop. Factory class is obfuscated per Douyin release
- * ({@code X.0GO1} in 40.7.0, {@code X.0Esm} in 41.4.0); resolved by name list then shape.
+ * Feed TextureView center-crop fill. On fold/wide portrait panels Douyin often lays the
+ * TextureView out as 9:16 with black bars on the parent; {@code setTransform} cannot remove
+ * those — cover with {@code setScaleX/Y} against the root (same approach as 18duo XHS crop).
+ * Factory class is obfuscated per release ({@code X.0Esm} / {@code X.0GO1}).
  */
 final class DouyinPlayerTextureHooks {
     private static final String TAG = "MyHyperModifier";
@@ -25,14 +27,12 @@ final class DouyinPlayerTextureHooks {
     private static final Set<TextureView> TEXTURES = Collections.newSetFromMap(new WeakHashMap<>());
     private static final WeakHashMap<SurfaceTexture, int[]> BUFFER_SIZES = new WeakHashMap<>();
     private static final ThreadLocal<Boolean> CROPPING = ThreadLocal.withInitial(() -> Boolean.FALSE);
-    /** Obfuscated surface factory; first match with (ViewGroup,Z) + getView wins. */
     private static final String[] FACTORIES = {
             "X.0Esm", // 41.4.0 (410401)
             "X.0GO1", // 40.7.0
     };
 
     static void install(XposedModule module, ClassLoader loader) throws ReflectiveOperationException {
-        // TextureView.mUpdateListener calls updateLayer() for every decoder frame.
         module.hook(TextureView.class.getDeclaredMethod("updateLayer"))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     Object result = chain.proceed();
@@ -48,7 +48,6 @@ final class DouyinPlayerTextureHooks {
                     }
                     return result;
                 });
-        // Public API: decoder announces buffer size here; more reliable than hidden fields.
         module.hook(SurfaceTexture.class.getDeclaredMethod("setDefaultBufferSize", int.class, int.class))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     int width = (Integer) chain.getArg(0);
@@ -68,7 +67,6 @@ final class DouyinPlayerTextureHooks {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     if (!DouyinTargetPolicy.enabled())
                         return chain.proceed();
-                    // Recycled players reuse a tagged surface and skip the factory; still track them.
                     Object result = withFeedDepth(chain);
                     trackPlayerTexture(chain.getThisObject(), videoView);
                     return result;
@@ -76,7 +74,6 @@ final class DouyinPlayerTextureHooks {
         module.hook(create).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
             if (!DouyinTargetPolicy.enabled() || FEED.get() == 0)
                 return chain.proceed();
-            // false branch wraps KeepSurfaceTextureView; preserve native ownership.
             Object result = chain.proceed(new Object[] {chain.getArg(0), false});
             Object view = result == null ? null : output.invoke(result);
             if (view instanceof TextureView) {
@@ -118,9 +115,25 @@ final class DouyinPlayerTextureHooks {
     private static void trackPlayerTexture(Object player, Method videoView) {
         try {
             Object view = videoView.invoke(player);
-            if (view instanceof TextureView) trackTexture((TextureView) view);
+            if (view instanceof TextureView) {
+                trackTexture((TextureView) view);
+            } else if (view instanceof View) {
+                TextureView nested = findTexture((View) view, 0);
+                if (nested != null) trackTexture(nested);
+            }
         } catch (ReflectiveOperationException | RuntimeException ignored) {
         }
+    }
+
+    private static TextureView findTexture(View view, int depth) {
+        if (view instanceof TextureView) return (TextureView) view;
+        if (!(view instanceof ViewGroup) || depth > 6) return null;
+        ViewGroup group = (ViewGroup) view;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            TextureView found = findTexture(group.getChildAt(i), depth + 1);
+            if (found != null) return found;
+        }
+        return null;
     }
 
     private static void trackTexture(TextureView texture) {
@@ -131,31 +144,86 @@ final class DouyinPlayerTextureHooks {
         TEXTURES.add(texture);
     }
 
-    /**
-     * After the player writes its fit matrix, replace it with a centered cover crop so the
-     * buffer fills the TextureView (pillar/letter bars gone). Off → next player matrix stays.
-     */
     private static void applyCenterCrop(TextureView texture) {
-        if (!ModuleSettings.douyinVideoCropFillEnabled) return;
-        int viewW = texture.getWidth();
-        int viewH = texture.getHeight();
-        if (viewW < 2 || viewH < 2) return;
+        if (!ModuleSettings.douyinVideoCropFillEnabled) {
+            resetCoverScale(texture);
+            return;
+        }
+        int texW = texture.getWidth();
+        int texH = texture.getHeight();
+        if (texW < 2 || texH < 2) return;
+
+        // Parent-level bars: TextureView is already video-sized; scale it to cover the window.
+        int[] cover = coverSize(texture);
+        if (cover != null) {
+            float coverScale = Math.max(cover[0] / (float) texW, cover[1] / (float) texH);
+            if (coverScale > 1.02f) {
+                unclipParents(texture);
+                texture.setPivotX(texW / 2f);
+                texture.setPivotY(texH / 2f);
+                if (Math.abs(texture.getScaleX() - coverScale) > 0.01f) texture.setScaleX(coverScale);
+                if (Math.abs(texture.getScaleY() - coverScale) > 0.01f) texture.setScaleY(coverScale);
+            }
+        }
+
+        // In-view bars: buffer aspect differs from the TextureView layout.
         int[] buffer = bufferSize(texture.getSurfaceTexture());
         if (buffer == null) return;
-        float scale = Math.max(viewW / (float) buffer[0], viewH / (float) buffer[1]);
-        float sx = buffer[0] * scale / viewW;
-        float sy = buffer[1] * scale / viewH;
+        float scale = Math.max(texW / (float) buffer[0], texH / (float) buffer[1]);
+        float sx = buffer[0] * scale / texW;
+        float sy = buffer[1] * scale / texH;
         if (Math.abs(sx - 1f) < 0.02f && Math.abs(sy - 1f) < 0.02f) return;
         Matrix matrix = new Matrix();
-        matrix.setScale(sx, sy, viewW / 2f, viewH / 2f);
+        matrix.setScale(sx, sy, texW / 2f, texH / 2f);
         texture.setTransform(matrix);
+    }
+
+    private static void resetCoverScale(TextureView texture) {
+        if (texture.getScaleX() != 1f) texture.setScaleX(1f);
+        if (texture.getScaleY() != 1f) texture.setScaleY(1f);
+    }
+
+    /** Prefer root window size; fall back to the largest ancestor still larger than the texture. */
+    private static int[] coverSize(TextureView texture) {
+        View root = texture.getRootView();
+        if (root != null && root.getWidth() > texture.getWidth() + 2 && root.getHeight() > 2)
+            return new int[] {root.getWidth(), root.getHeight()};
+        View node = texture;
+        int bestW = 0;
+        int bestH = 0;
+        for (int i = 0; i < 10; i++) {
+            Object parent = node.getParent();
+            if (!(parent instanceof View)) break;
+            node = (View) parent;
+            int w = node.getWidth();
+            int h = node.getHeight();
+            if (w > bestW && h > bestH) {
+                bestW = w;
+                bestH = h;
+            }
+        }
+        if (bestW > texture.getWidth() + 2 && bestH > 2) return new int[] {bestW, bestH};
+        return null;
+    }
+
+    private static void unclipParents(View texture) {
+        Object parent = texture.getParent();
+        View node = parent instanceof View ? (View) parent : null;
+        for (int i = 0; node != null && i < 8; i++) {
+            if (node instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) node;
+                if (group.getClipChildren()) group.setClipChildren(false);
+                if (group.getClipToPadding()) group.setClipToPadding(false);
+            }
+            Object next = node.getParent();
+            node = next instanceof View ? (View) next : null;
+        }
     }
 
     private static int[] bufferSize(SurfaceTexture surface) {
         if (surface == null) return null;
         int[] cached = BUFFER_SIZES.get(surface);
         if (cached != null && cached[0] > 2 && cached[1] > 2) return cached;
-        // Fallback for surfaces sized before our setDefaultBufferSize hook ran.
         try {
             java.lang.reflect.Field width = SurfaceTexture.class.getDeclaredField("mDefaultBufferWidth");
             java.lang.reflect.Field height = SurfaceTexture.class.getDeclaredField("mDefaultBufferHeight");
