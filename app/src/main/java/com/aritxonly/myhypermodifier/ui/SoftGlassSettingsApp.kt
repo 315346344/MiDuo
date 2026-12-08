@@ -271,7 +271,7 @@ private fun HomePage(
                 "LSPosed 仍勾着已删除注入的应用（" +
                     leftoverLabels.take(6).joinToString("、") +
                     (if (leftoverLabels.size > 6) " 等 ${leftoverLabels.size} 个" else "") +
-                    "）。请取消勾选，只留系统界面与抖音；然后强停这些应用或重启一次，顶部时间栏才会恢复。"
+                    "）。模块会尽量把顶部时间栏拉回来，但仍建议取消勾选只留系统界面与抖音，然后强停这些应用或重启一次。"
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

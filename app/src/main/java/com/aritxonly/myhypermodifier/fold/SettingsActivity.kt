@@ -23,14 +23,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -191,7 +189,7 @@ private fun FoldSettingsApp() {
 
 /**
  * Vertical floating dock modeled on the cover-screen pill:
- * white capsule + soft shadow, thin stroke icons, selected = solid black circle / white glyph.
+ * white capsule + soft shadow; selected state is a stronger glyph/label color only (no disc).
  */
 @Composable
 private fun RightRail(
@@ -200,12 +198,12 @@ private fun RightRail(
 ) {
     val dark = isSystemInDarkTheme()
     val pill = if (dark) DuoRailPillDark else DuoRailPillLight
-    val activeBg = if (dark) DuoRailActiveDark else DuoRailActiveLight
-    val activeFg = if (dark) DuoRailActiveLight else ComposeColor.White
+    val activeFg = if (dark) DuoRailActiveDark else DuoRailActiveLight
     val idleFg = if (dark) DuoRailIdleDark else DuoRailIdleLight
     val shape = RoundedCornerShape(24.dp)
     val density = LocalDensity.current
-    val stroke = with(density) { 1.35.dp.toPx() }
+    val idleStroke = with(density) { 1.35.dp.toPx() }
+    val activeStroke = with(density) { 1.7.dp.toPx() }
 
     Column(
         modifier = Modifier
@@ -218,42 +216,40 @@ private fun RightRail(
             )
             .clip(shape)
             .background(pill)
-            .padding(horizontal = 5.dp, vertical = 8.dp),
+            .padding(horizontal = 5.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         FoldPage.entries.forEach { item ->
             val active = item == selected
+            val tint = if (active) activeFg else idleFg
             Column(
                 modifier = Modifier
                     .width(40.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .clickable { onSelect(item) }
-                    .padding(vertical = 2.dp),
+                    .padding(vertical = 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(if (active) activeBg else ComposeColor.Transparent),
+                    modifier = Modifier.size(24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     RailGlyph(
                         page = item,
-                        color = if (active) activeFg else idleFg,
-                        strokeWidth = stroke,
+                        color = tint,
+                        strokeWidth = if (active) activeStroke else idleStroke,
                         modifier = Modifier.size(16.dp),
                     )
                 }
                 Text(
                     text = item.railLabel,
-                    modifier = Modifier.offset(y = (-2).dp),
                     style = TextStyle(
                         fontSize = 8.sp,
                         lineHeight = 10.sp,
-                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-                        color = if (active) activeBg else idleFg,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        color = tint,
                         textAlign = TextAlign.Center,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                     ),
