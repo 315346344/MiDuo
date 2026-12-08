@@ -298,7 +298,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
         HorizontalDivider()
         SwitchRow(
             title = "连续清屏",
-            subtitle = "双指外滑后跨视频保持（顶栏底栏与互动层一并收起）；双指内捏退出。与「三秒自动清屏」二选一",
+            subtitle = "双指外滑后跨视频保持：收起顶栏底栏与点赞文案，保留原生清屏的进度/暂停等；双指内捏退出",
             checked = settings.douyinPinchClearEnabled,
             onCheckedChange = { enabled ->
                 onUpdate(

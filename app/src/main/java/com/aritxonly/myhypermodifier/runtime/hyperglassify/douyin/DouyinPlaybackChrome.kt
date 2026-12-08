@@ -378,13 +378,17 @@ internal object DouyinPlaybackChrome {
     }
 
     /**
-     * Hide the page interaction layer. Prefer the known controls container, then also clear
-     * other non-media chrome so continuous clear stays visible after Douyin's own clear fades.
+     * Hide only the feed interaction overlay (like / comment / caption). Do not strip Douyin's
+     * own clear chrome (seek, pause, speed, close) that stays visible in native clear.
      */
     private fun concealPageOverlay(page: View, screenW: Int, screenH: Int) {
         if (page !is ViewGroup || page.visibility == View.GONE) return
         val controls = findControlsLayer(page)
-        if (controls != null && !protectsMedia(controls)) conceal(controls)
+        if (controls != null) {
+            if (!protectsMedia(controls) && !keepsPinchChrome(controls)) conceal(controls)
+            return
+        }
+        // Structure drifted: hide non-media siblings, but keep player clear controls.
         concealPageChrome(page, screenW, screenH)
     }
 
@@ -473,14 +477,31 @@ internal object DouyinPlaybackChrome {
         }
     }
 
-    /** Progress overlays that Douyin's own clear still shows. */
+    /**
+     * Chrome Douyin's own clear still shows: seek / pause / speed / close and any ancestor that
+     * only exists to host them. Hiding these made continuous clear look emptier than native.
+     */
     private fun keepsPinchChrome(view: View): Boolean {
+        if (isNativeClearControl(view)) return true
+        if (view !is ViewGroup) return false
+        for (index in 0 until view.childCount) {
+            if (keepsPinchChrome(view.getChildAt(index))) return true
+        }
+        return false
+    }
+
+    private fun isNativeClearControl(view: View): Boolean {
         if (view is AbsSeekBar) return true
         val name = view.javaClass.simpleName
-        return name.contains("SeekBar") ||
-            name.contains("Progress") ||
+        return name.contains("SeekBar", ignoreCase = true) ||
+            name.contains("Progress", ignoreCase = true) ||
+            name.contains("Play", ignoreCase = true) ||
+            name.contains("Pause", ignoreCase = true) ||
+            name.contains("Speed", ignoreCase = true) ||
+            name.contains("Playback", ignoreCase = true) ||
             name == "LineProgressBar" ||
-            name == "DProSeekBar"
+            name == "DProSeekBar" ||
+            name == "CustomizedUISeekBar"
     }
 
     /** On-screen players, and pictures unless [playersOnly], nearest to the centre first. */
