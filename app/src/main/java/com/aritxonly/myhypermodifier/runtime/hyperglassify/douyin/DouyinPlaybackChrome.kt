@@ -29,8 +29,6 @@ import kotlin.math.hypot
  * - 三秒自动清屏: after 3 s without touch, temporarily clear chrome; any touch restores.
  *   Not sticky — swiping to the next video also restores via the touch.
  * - 连续清屏: pinch-out enters sticky clear across videos until pinch-in.
- *   Page overlays are also pre-hidden when a feed page / interaction layer is created (方案 2).
- *   Native sticky clear via PinchViewModel (方案 1) is researched, not wired yet.
  *
  * Black-screen rules: a view that holds a player or picture is never hidden, pages of a pager are
  * never hidden, and only visibility is written. While a view is hidden, what Douyin asks for is
@@ -60,7 +58,6 @@ internal object DouyinPlaybackChrome {
     private var pinchKept = false
     private val mainThread: Thread = Looper.getMainLooper().thread
     private var selfWrite = false
-    private val earlyPages = java.util.Collections.newSetFromMap(WeakHashMap<View, Boolean>())
 
     /** [visibility] is what Douyin last asked for while the view was hidden. */
     private class Saved(var visibility: Int)
@@ -161,69 +158,6 @@ internal object DouyinPlaybackChrome {
         Log.i(TAG, "Douyin continuous clear kept across videos")
         if (session.applied == Mode.IDLE) applyMode(activity, session, Mode.NONE)
         session.start()
-    }
-
-    /** True while continuous clear should pre-hide page chrome as soon as pages appear. */
-    @JvmStatic
-    fun continuousClearArmed(): Boolean =
-        pinchKept && pinchGestureArmed()
-
-    /**
-     * 方案 2: hide interaction layers as soon as a feed page / layer is created or attached,
-     * instead of waiting for the next concealFeed tick after the swipe settles.
-     */
-    @JvmStatic
-    fun onFeedPageReady(page: View) {
-        if (!continuousClearArmed()) return
-        val hide = Runnable {
-            if (!continuousClearArmed() || !page.isAttachedToWindow) return@Runnable
-            if (isFeedInteractionLayer(page) && !keepsPinchChrome(page)) {
-                conceal(page)
-            } else {
-                concealPageOverlay(page)
-            }
-            releaseNativeClearChrome()
-            reassert()
-            val root = page.rootView
-            sessions.forEach { session ->
-                val host = session.activity.get() ?: return@forEach
-                if (host.window?.decorView === root) session.start()
-            }
-        }
-        if (!earlyPages.add(page)) {
-            if (page.isAttachedToWindow) {
-                hide.run()
-                page.post(hide)
-            }
-            return
-        }
-        val preDraw = object : ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                val observer = page.viewTreeObserver
-                if (observer.isAlive) observer.removeOnPreDrawListener(this)
-                hide.run()
-                return true
-            }
-        }
-        fun arm() {
-            hide.run()
-            page.post(hide)
-            page.postDelayed(hide, 16L)
-            page.postDelayed(hide, 48L)
-            val observer = page.viewTreeObserver
-            if (observer.isAlive) observer.addOnPreDrawListener(preDraw)
-        }
-        if (page.isAttachedToWindow) {
-            arm()
-        } else {
-            page.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) {
-                    v.removeOnAttachStateChangeListener(this)
-                    arm()
-                }
-                override fun onViewDetachedFromWindow(v: View) = Unit
-            })
-        }
     }
 
     /** Floating-dock callback; the dock is not attached in this build. */
@@ -425,9 +359,7 @@ internal object DouyinPlaybackChrome {
         // Undo any prior blanket hide that swallowed seek / pause / speed on a new page.
         releaseNativeClearChrome()
         for (index in 0 until pager.childCount) {
-            val child = pager.getChildAt(index)
-            concealPageOverlay(child)
-            onFeedPageReady(child)
+            concealPageOverlay(pager.getChildAt(index))
         }
         // Native clear also drops 热点/推荐 and 首页/朋友. Keep them hidden across swipes.
         concealAround(pager, decor) { child ->

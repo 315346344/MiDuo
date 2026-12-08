@@ -105,8 +105,6 @@ final class DouyinHooks {
                             });
                 }
             }
-            // 连续清屏方案 2: interaction layer often appears only when the next page inflates.
-            installInteractionLayerEarlyHide(module, loader);
             Class<?> bar = Class.forName("X.0gnN", false, loader);
             // Stop input before the app-owned OnTouchListeners run on invisible tabs.
             hook(module, nativeTouchMethod(bar), "native-bar-touch", chain -> {
@@ -132,34 +130,6 @@ final class DouyinHooks {
             });
         } catch (ReflectiveOperationException error) {
             module.log(Log.WARN, "MyHyperModifier", "Douyin chat visibility unavailable; follow native bar state", error);
-        }
-    }
-
-    /**
-     * Find {@code PenetrateTouchRelativeLayout} by simple name (package is obfuscation-stable on
-     * recent Douyin builds) and hide it immediately while continuous clear is armed.
-     */
-    private static void installInteractionLayerEarlyHide(XposedModule module, ClassLoader loader) {
-        try {
-            Class<?> layer = Class.forName(
-                    "com.ss.android.ugc.aweme.feed.ui.PenetrateTouchRelativeLayout", false, loader);
-            for (java.lang.reflect.Constructor<?> constructor : layer.getDeclaredConstructors()) {
-                module.hook(constructor)
-                        .setId("douyin-feed-interact-" + constructor.getParameterCount())
-                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                        .intercept(chain -> {
-                            Object result = chain.proceed();
-                            if (DouyinTargetPolicy.enabled() && chain.getThisObject() instanceof View) {
-                                DouyinPlaybackChrome.onFeedPageReady((View) chain.getThisObject());
-                            }
-                            return result;
-                        });
-            }
-            HookDiagnostics.available("com.ss.android.ugc.aweme", "连续清屏互动层早藏");
-        } catch (Throwable error) {
-            // Class path varies; concealFeed / onFeedPageReady still cover pager children.
-            module.log(Log.WARN, "MyHyperModifier",
-                    "Douyin interaction early-hide unavailable", error);
         }
     }
 
