@@ -67,8 +67,9 @@ final class ModuleSettings {
 
     // ---- Douyin -----------------------------------------------------------
     static volatile boolean douyinFloatingNavigationEnabled = true;
+    /** After 3 s idle, enter sticky continuous clear. Mutually exclusive with pinch clear. */
     static volatile boolean douyinIdleAutoHideEnabled = true;
-    /** Keeps a pinch-out clear across video changes until a pinch-in. */
+    /** Pinch-out enters sticky continuous clear. Mutually exclusive with 3 s auto clear. */
     static volatile boolean douyinPinchClearEnabled = false;
     static volatile boolean douyinCollapseDanmakuEnabled = false;
     static volatile boolean douyinVideoCropFillEnabled = false;
@@ -307,7 +308,9 @@ final class ModuleSettings {
                     "douyin_floating_navigation_enabled",
                     ModuleDefaultValues.DOUYIN_FLOATING_NAVIGATION_ENABLED);
             douyinIdleAutoHideEnabled = values.getBoolean("douyin_idle_auto_hide_enabled", true);
-            douyinPinchClearEnabled = values.getBoolean("douyin_pinch_clear_enabled", false);
+            // Prefer the 3 s path if an older build left both on.
+            douyinPinchClearEnabled = values.getBoolean("douyin_pinch_clear_enabled", false)
+                    && !douyinIdleAutoHideEnabled;
             douyinCollapseDanmakuEnabled = values.getBoolean("douyin_collapse_danmaku_enabled", false);
             douyinVideoCropFillEnabled = values.getBoolean("douyin_video_crop_fill_enabled", false);
             douyinHideStatusBar = values.getBoolean("douyin_hide_status_bar", false);

@@ -26,8 +26,9 @@ data class ModifierSettings(
         ModuleDefaultValues.HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
     val douyinFloatingNavigationEnabled: Boolean =
         ModuleDefaultValues.DOUYIN_FLOATING_NAVIGATION_ENABLED,
+    /** After 3 s idle, enter sticky continuous clear. Mutually exclusive with pinch clear. */
     val douyinIdleAutoHideEnabled: Boolean = true,
-    /** Keeps a pinch-out clear across video changes until a pinch-in. */
+    /** Pinch-out enters sticky continuous clear. Mutually exclusive with 3 s auto clear. */
     val douyinPinchClearEnabled: Boolean = false,
     val douyinCollapseDanmakuEnabled: Boolean = false,
     val douyinVideoCropFillEnabled: Boolean = false,
@@ -94,7 +95,9 @@ object ModifierSettingsStore {
                 ModuleDefaultValues.DOUYIN_FLOATING_NAVIGATION_ENABLED,
             ),
             douyinIdleAutoHideEnabled = preferences.getBoolean(KEY_DOUYIN_IDLE_HIDE, true),
-            douyinPinchClearEnabled = preferences.getBoolean(KEY_DOUYIN_PINCH_CLEAR, false),
+            // Prefer the 3 s path if an older build left both on.
+            douyinPinchClearEnabled = preferences.getBoolean(KEY_DOUYIN_PINCH_CLEAR, false) &&
+                !preferences.getBoolean(KEY_DOUYIN_IDLE_HIDE, true),
             douyinCollapseDanmakuEnabled = preferences.getBoolean(KEY_DOUYIN_COLLAPSE_DANMAKU, false),
             douyinVideoCropFillEnabled = preferences.getBoolean(KEY_DOUYIN_VIDEO_CROP, false),
             douyinHideStatusBarEnabled = preferences.getBoolean(KEY_DOUYIN_HIDE_STATUS, false),

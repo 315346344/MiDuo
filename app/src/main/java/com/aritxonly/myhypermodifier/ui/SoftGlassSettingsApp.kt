@@ -283,22 +283,36 @@ private fun HomePage(
 private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) -> Unit) {
     Card {
         SwitchRow(
-            title = "三秒自动隐藏",
-            subtitle = "3 秒没有触摸后只保留视频，其它界面组件收起，再触摸恢复",
+            title = "三秒自动清屏",
+            subtitle = "3 秒无触摸后自动进入连续清屏；与「连续清屏」二选一，双指内捏退出",
             checked = settings.douyinIdleAutoHideEnabled,
-            onCheckedChange = { onUpdate(settings.copy(douyinIdleAutoHideEnabled = it)) },
+            onCheckedChange = { enabled ->
+                onUpdate(
+                    settings.copy(
+                        douyinIdleAutoHideEnabled = enabled,
+                        douyinPinchClearEnabled = if (enabled) false else settings.douyinPinchClearEnabled,
+                    ),
+                )
+            },
         )
         HorizontalDivider()
         SwitchRow(
             title = "连续清屏",
-            subtitle = "贴近原生清屏：收起点赞/文案等互动层，顶栏底栏和进度条保留；切换视频不退出，双指内捏退出",
+            subtitle = "双指外滑进入连续清屏；与「三秒自动清屏」二选一，双指内捏退出",
             checked = settings.douyinPinchClearEnabled,
-            onCheckedChange = { onUpdate(settings.copy(douyinPinchClearEnabled = it)) },
+            onCheckedChange = { enabled ->
+                onUpdate(
+                    settings.copy(
+                        douyinPinchClearEnabled = enabled,
+                        douyinIdleAutoHideEnabled = if (enabled) false else settings.douyinIdleAutoHideEnabled,
+                    ),
+                )
+            },
         )
         HorizontalDivider()
         SwitchRow(
             title = "清屏时收起弹幕",
-            subtitle = "三秒自动隐藏或连续清屏打开时生效",
+            subtitle = "三秒自动清屏或连续清屏打开时生效",
             checked = settings.douyinCollapseDanmakuEnabled,
             enabled = settings.douyinIdleAutoHideEnabled || settings.douyinPinchClearEnabled,
             onCheckedChange = { onUpdate(settings.copy(douyinCollapseDanmakuEnabled = it)) },
@@ -318,7 +332,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
             onCheckedChange = { onUpdate(settings.copy(douyinHideStatusBarEnabled = it)) },
         )
     }
-    Hint("改完后重启抖音。三秒无触摸会收起视频以外的界面，再触摸恢复。连续清屏只收页内互动层，顶栏、底栏和进度条会留着；双指内捏恢复，离开视频流约 1 秒后界面自动回来。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
+    Hint("改完后重启抖音。「三秒自动清屏」与「连续清屏」只能开一个：前者无触摸 3 秒后进入，后者双指外滑进入；都是贴近原生的页内清屏（顶栏/底栏/进度条保留），双指内捏退出，离开视频流约 1 秒后界面自动回来。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
 }
 
 @Composable
