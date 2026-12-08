@@ -12,6 +12,7 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.widget.AbsSeekBar
 import android.widget.ImageView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -27,10 +28,10 @@ import kotlin.math.hypot
  * Idle clear: after 3 s without touch only the on-screen video or still photo stays; the next
  * touch brings the chrome back.
  *
- * Pinch clear: Douyin drops its own pinch-out clear when the feed moves to another video. With
- * the switch on, a pinch-out over a playing feed video keeps every page of that feed cleared
- * until a pinch-in, across video changes and Activity re-creation. Touches are only observed;
- * Douyin still receives every event.
+ * Pinch clear (连续清屏): Douyin drops its own pinch-out clear when the feed moves to another
+ * video. With the switch on, a pinch-out keeps a native-like clear across videos until pinch-in:
+ * page interaction overlays hide, but top tabs, bottom bar and progress stay. Touches are only
+ * observed; Douyin still receives every event.
  *
  * Black-screen rules: a view that holds a player or picture is never hidden, pages of a pager are
  * never hidden (the next video must scroll in visible), and only visibility is written. While a
@@ -309,8 +310,9 @@ internal object DouyinPlaybackChrome {
     }
 
     /**
-     * Pinch clear: in every page of the feed pager keep only players and pictures, and hide the
-     * chrome around the pager (tabs, bottom bar). Pages stay, so the next video scrolls in clean.
+     * Pinch clear: match native clear more closely. Only the per-page interaction overlay is
+     * hidden; top tabs, bottom bar and progress stay. Pages stay visible so the next video
+     * scrolls in already cleared.
      */
     private fun concealFeed(activity: Activity, session: Session, minIntervalMs: Long) {
         val decor = activity.window?.decorView as? ViewGroup ?: return
@@ -337,13 +339,65 @@ internal object DouyinPlaybackChrome {
         }
         feedLostAtMs = 0L
         releaseDecorChrome(decor)
+        // Older builds also hid tabs / bottom bar; put those back every pass.
+        releaseOutsidePager(pager)
         for (index in 0 until pager.childCount) {
-            concealPageChrome(pager.getChildAt(index), screenW, screenH)
+            concealPageOverlay(pager.getChildAt(index), screenW, screenH)
         }
-        concealAround(pager, decor) { holdsMedia(it, screenW, screenH) }
         collapseDanmaku(decor)
         reassert()
         ensureWatcher(decor, session)
+    }
+
+    /** Put back anything we hid that is not under the feed pager (tabs, bottom bar, …). */
+    private fun releaseOutsidePager(pager: ViewGroup) {
+        if (concealed.isEmpty()) return
+        snapshotConcealed()
+        for (view in scratch) {
+            if (!isUnder(view, pager)) release(view)
+        }
+        scratch.clear()
+    }
+
+    private fun isUnder(view: View, ancestor: View): Boolean {
+        var current: View? = view
+        while (current != null) {
+            if (current === ancestor) return true
+            current = current.parent as? View
+        }
+        return false
+    }
+
+    /**
+     * Hide the page interaction layer the way Douyin clear does. Prefer the known controls
+     * container; otherwise hide non-media siblings but keep seek / progress.
+     */
+    private fun concealPageOverlay(page: View, screenW: Int, screenH: Int) {
+        if (page !is ViewGroup || page.visibility == View.GONE) return
+        val controls = findControlsLayer(page)
+        if (controls != null) {
+            if (!protectsMedia(controls)) conceal(controls)
+            // Progress is often a sibling of the controls layer — leave it alone.
+            return
+        }
+        concealPageChrome(page, screenW, screenH)
+    }
+
+    /** 40.7.0: PenetrateTouchRelativeLayout is the right-side / caption interaction overlay. */
+    private fun findControlsLayer(page: ViewGroup): View? {
+        val stack = ArrayDeque<View>()
+        stack.add(page)
+        var visited = 0
+        while (stack.isNotEmpty() && visited++ < 256) {
+            val view = stack.removeLast()
+            if (view !== page && view.javaClass.simpleName == "PenetrateTouchRelativeLayout") {
+                return view
+            }
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) stack.add(view.getChildAt(index))
+            }
+        }
+        return null
     }
 
     /** Hide the siblings of [start] and of each ancestor below DecorView. */
@@ -408,10 +462,22 @@ internal object DouyinPlaybackChrome {
                 continue
             }
             if (pages || child.visibility == View.GONE) continue
+            // Native clear keeps the thin progress / seek track.
+            if (keepsPinchChrome(child)) continue
             // An empty container may receive the player next; hidden, its first frame waits.
             if (child is ViewGroup && child.childCount == 0) continue
             conceal(child)
         }
+    }
+
+    /** Progress overlays that Douyin's own clear still shows. */
+    private fun keepsPinchChrome(view: View): Boolean {
+        if (view is AbsSeekBar) return true
+        val name = view.javaClass.simpleName
+        return name.contains("SeekBar") ||
+            name.contains("Progress") ||
+            name == "LineProgressBar" ||
+            name == "DProSeekBar"
     }
 
     /** On-screen players, and pictures unless [playersOnly], nearest to the centre first. */
