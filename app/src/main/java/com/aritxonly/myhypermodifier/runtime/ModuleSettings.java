@@ -63,6 +63,8 @@ final class ModuleSettings {
     static volatile boolean douyinCollapseDanmakuEnabled = false;
     static volatile boolean douyinVideoCropFillEnabled = false;
     static volatile boolean douyinHideStatusBar = false;
+    /** Hide status bar only while Douyin / module clean mode is active. */
+    static volatile boolean douyinHideStatusBarOnClear = false;
     static volatile float douyinDockWidthFraction = 1f;
     static volatile boolean douyinLiteFloatingNavigationEnabled = false;
     /** Newline list of `package|label` tabs omitted from the floating capsule. */
@@ -283,6 +285,7 @@ final class ModuleSettings {
             douyinCollapseDanmakuEnabled = values.getBoolean("douyin_collapse_danmaku_enabled", false);
             douyinVideoCropFillEnabled = values.getBoolean("douyin_video_crop_fill_enabled", false);
             douyinHideStatusBar = values.getBoolean("douyin_hide_status_bar", false);
+            douyinHideStatusBarOnClear = values.getBoolean("douyin_hide_status_bar_on_clear", false);
             douyinDockWidthFraction = values.getFloat("douyin_dock_width_fraction", 1f);
             douyinLiteFloatingNavigationEnabled = values.getBoolean(
                     "douyin_lite_floating_navigation_enabled", false);

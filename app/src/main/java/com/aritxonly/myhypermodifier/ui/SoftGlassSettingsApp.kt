@@ -314,9 +314,16 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
         HorizontalDivider()
         SwitchRow(
             title = "隐藏系统状态栏",
-            subtitle = "从顶部边缘滑下可以临时呼出",
+            subtitle = "全程隐藏；从顶部边缘滑下可以临时呼出",
             checked = settings.douyinHideStatusBarEnabled,
             onCheckedChange = { onUpdate(settings.copy(douyinHideStatusBarEnabled = it)) },
+        )
+        HorizontalDivider()
+        SwitchRow(
+            title = "隐藏系统状态栏（清屏）",
+            subtitle = "仅在清屏模式隐藏，正常播放界面显示状态栏",
+            checked = settings.douyinHideStatusBarOnClearEnabled,
+            onCheckedChange = { onUpdate(settings.copy(douyinHideStatusBarOnClearEnabled = it)) },
         )
     }
     Hint("改完后重启抖音。两模式二选一：「三秒自动清屏」临时收起、触摸即恢复；「连续清屏」打开抖音自带的清屏连播，双指外滑进清屏后上下滑保持，双指内捏退出（按抖音 41.4.0 适配，其它版本找不到入口时改为模块收起顶栏/底栏/互动层）。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图，原生清屏连播时由抖音自己处理。")

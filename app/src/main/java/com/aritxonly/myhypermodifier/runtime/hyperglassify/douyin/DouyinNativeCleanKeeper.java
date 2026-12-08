@@ -26,20 +26,29 @@ final class DouyinNativeCleanKeeper {
     /** Depth inside the detail-page decision; forcing the whitelist there stops friend / related pages opening it. */
     private static final ThreadLocal<Integer> DETAIL_CHECK = ThreadLocal.withInitial(() -> 0);
     private static volatile boolean ready;
+    /** PinchViewModel clean-mode LiveData last written value (any feed). */
+    private static volatile boolean cleanActive;
     // Main thread only: both hooks run inside the clean-mode LiveData observer.
     private static boolean continuousRan;
     private static boolean reported;
 
     private DouyinNativeCleanKeeper() {}
 
-    /** Every anchor is hooked; Douyin keeps clean mode itself and the view walk stands down. */
+    /** Every continuous-play anchor is hooked; Douyin keeps clean mode itself and the view walk stands down. */
     static boolean ready() {
         return ready;
+    }
+
+    /** True while Douyin's native pinch clean mode LiveData is on. */
+    static boolean cleanActive() {
+        return cleanActive;
     }
 
     static void install(XposedModule module, ClassLoader loader, String packageName) {
         if (!ModuleScopePackage.DOUYIN.equals(packageName) || !INSTALLED.compareAndSet(false, true)) return;
         try {
+            Class<?> viewModel = Class.forName(PINCH_VIEW_MODEL, false, loader);
+            installCleanState(module, viewModel);
             Method whitelist = findWhitelist(loader);
             if (whitelist == null) {
                 HookDiagnostics.unavailable(packageName, FEATURE, "continuous-play switch not found; view walk kept");
@@ -53,7 +62,7 @@ final class DouyinNativeCleanKeeper {
             neighbours.setAccessible(true);
             hook(module, whitelist, "whitelist", chain ->
                     armed() && DETAIL_CHECK.get() == 0 ? Boolean.TRUE : chain.proceed());
-            Method detail = detailPageCheck(Class.forName(PINCH_VIEW_MODEL, false, loader));
+            Method detail = detailPageCheck(viewModel);
             if (detail != null) hook(module, detail, "detail-page", chain -> {
                 DETAIL_CHECK.set(DETAIL_CHECK.get() + 1);
                 try {
@@ -68,11 +77,13 @@ final class DouyinNativeCleanKeeper {
             });
             // Fires when PinchViewModel's clean-mode LiveData turns on or off.
             hook(module, stable, "stable", chain -> {
+                boolean enter = (Boolean) chain.getArg(0);
+                cleanActive = enter;
                 if (!armed()) return chain.proceed();
                 continuousRan = false;
                 Object result = chain.proceed();
                 if (!continuousRan)
-                    runWithoutExperiment(chain.getThisObject(), (Boolean) chain.getArg(0), continuous, neighbours);
+                    runWithoutExperiment(chain.getThisObject(), enter, continuous, neighbours);
                 return result;
             });
             // Callers of the private and static targets; keep compiled copies from inlining them.
@@ -82,6 +93,21 @@ final class DouyinNativeCleanKeeper {
             HookDiagnostics.available(packageName, FEATURE);
         } catch (Throwable error) {
             HookDiagnostics.failure(packageName, FEATURE, error);
+        }
+    }
+
+    /** Track PinchViewModel clean-mode flag for status-bar-on-clear (41.4.0: {@code rG(Z)}). */
+    private static void installCleanState(XposedModule module, Class<?> viewModel) {
+        try {
+            Method setClean = viewModel.getDeclaredMethod("rG", boolean.class);
+            hook(module, setClean, "clean-state", chain -> {
+                Object result = chain.proceed();
+                cleanActive = (Boolean) chain.getArg(0);
+                return result;
+            });
+            deoptimize(module, setClean);
+        } catch (Throwable error) {
+            Log.w(TAG, "Douyin clean-state tracker unavailable", error);
         }
     }
 

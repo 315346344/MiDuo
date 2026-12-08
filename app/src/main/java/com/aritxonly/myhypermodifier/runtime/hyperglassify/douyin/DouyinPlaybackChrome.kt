@@ -275,11 +275,6 @@ internal object DouyinPlaybackChrome {
         override fun run() {
             val host = activity.get() ?: return
             if (!foreground || host.isDestroyed || host.isFinishing) return
-            val hideStatus = ModuleSettings.moduleHooksEnabled && ModuleSettings.douyinHideStatusBar
-            if (statusApplied != hideStatus) {
-                statusApplied = hideStatus
-                applyStatusBar(host, hideStatus)
-            }
             if (pinchKept && !pinchGestureArmed()) pinchKept = false
             val idle = !pinchKept &&
                 idleClearArmed() &&
@@ -290,6 +285,15 @@ internal object DouyinPlaybackChrome {
                 else -> Mode.NONE
             }
             applyMode(host, this, mode)
+            val inClear = mode != Mode.NONE || DouyinNativeCleanKeeper.cleanActive()
+            val hideStatus = ModuleSettings.moduleHooksEnabled && (
+                ModuleSettings.douyinHideStatusBar ||
+                    (ModuleSettings.douyinHideStatusBarOnClear && inClear)
+                )
+            if (statusApplied != hideStatus) {
+                statusApplied = hideStatus
+                applyStatusBar(host, hideStatus)
+            }
             host.window?.decorView?.postOnAnimation(this)
         }
     }
