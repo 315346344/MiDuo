@@ -106,16 +106,51 @@ final class DouyinHooks {
                             });
                 }
             }
-            Class<?> bar = Class.forName("X.0gnN", false, loader);
-            // Stop input before the app-owned OnTouchListeners run on invisible tabs.
-            hook(module, nativeTouchMethod(bar), "native-bar-touch", chain -> {
-                if (!CREATED.isEmpty() && DouyinFloatingNavigation.blocksNativeInput((View) chain.getThisObject())) return true;
-                return chain.proceed();
-            });
+            try { installNativeBarTouch(module, loader); }
+            catch (Throwable error) {
+                module.log(Log.WARN, "MyHyperModifier", "Douyin native bar touch unavailable", error);
+            }
         } catch (Throwable error) {
             module.log(Log.ERROR, "MyHyperModifier", "Could not install Douyin navigation", error);
             HookDiagnostics.failure(packageName, "抖音柔光底栏", error);
         }
+    }
+
+    /**
+     * Mute native bottom-tab input while the floating bar replaces it. Prefer stable types
+     * ({@code MainBottomTabContainer} + {@code BottomTab}'s FrameLayout superclass); fall back to
+     * the 40.7.0 obfuscated child ({@code X.0gnN}) when those are missing.
+     */
+    private static void installNativeBarTouch(XposedModule module, ClassLoader loader)
+            throws ReflectiveOperationException {
+        XposedInterface.Hooker block = chain -> {
+            if (!CREATED.isEmpty() && DouyinFloatingNavigation.blocksNativeInput((View) chain.getThisObject()))
+                return true;
+            return chain.proceed();
+        };
+        int hooked = 0;
+        try {
+            Class<?> container = Class.forName(
+                    "com.ss.android.ugc.aweme.homepage.tab.bottom.ui.tabbar.container.MainBottomTabContainer",
+                    false, loader);
+            hook(module, nativeTouchMethod(container), "native-bar-container", block);
+            hooked++;
+        } catch (ReflectiveOperationException ignored) {
+        }
+        try {
+            Class<?> tab = Class.forName(
+                    "com.ss.android.ugc.aweme.homepage.tab.ui.bottom.BottomTab", false, loader);
+            Class<?> base = tab.getSuperclass();
+            if (base != null && View.class.isAssignableFrom(base) && base != View.class &&
+                    base != android.widget.FrameLayout.class) {
+                hook(module, nativeTouchMethod(base), "native-bar-tab", block);
+                hooked++;
+            }
+        } catch (ReflectiveOperationException ignored) {
+        }
+        if (hooked > 0) return;
+        Class<?> legacy = Class.forName("X.0gnN", false, loader);
+        hook(module, nativeTouchMethod(legacy), "native-bar-touch", block);
     }
 
     private static void installChatVisibility(XposedModule module, ClassLoader loader, Class<?> main) {
@@ -161,9 +196,13 @@ final class DouyinHooks {
         throw new NoSuchMethodException("Douyin collection view factory");
     }
 
-    // Keep app-owned obfuscated types out of Lint's Java source type parser.
+    // Prefer a declared override; MainBottomTabContainer / BottomTab base use onTouchEvent.
     private static Method nativeTouchMethod(Class<?> bar) throws NoSuchMethodException {
-        return bar.getDeclaredMethod("dispatchTouchEvent", MotionEvent.class);
+        try {
+            return bar.getDeclaredMethod("dispatchTouchEvent", MotionEvent.class);
+        } catch (NoSuchMethodException ignored) {
+            return bar.getDeclaredMethod("onTouchEvent", MotionEvent.class);
+        }
     }
 
     /**

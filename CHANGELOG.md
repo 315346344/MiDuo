@@ -4,6 +4,11 @@
 
 Mi Duo 从 **0.1.0-miduo** 起作为独立产品线记录。以下 1.1.x 条目保留自 MIDUO 模板上游历史，便于对照玻璃底栏演进。
 
+## 0.1.30-miduo (31)
+
+- 按抖音 41.4.0 重定位「视频裁切铺满」纹理工厂（`X.0Esm`，仍兼容 40.7.0 的 `X.0GO1`）。
+- 原生底栏触摸拦截改钩稳定类名 `MainBottomTabContainer` + `BottomTab` 基类（不再依赖已失效的 `X.0gnN`），失败时不影响其它导航钩子。
+
 ## 0.1.29-miduo (30)
 
 - 连续清屏改走抖音自带的「清屏连播」（方案 1，按抖音 41.4.0 适配）：放开 `X.06L5` 列表白名单，实验未开时在进/出清屏（`PinchComponent.handleStableViewEvent`）补调 `updatePinchContinuousPlay`；翻页、退出全由抖音处理，模块不再遍历藏层。

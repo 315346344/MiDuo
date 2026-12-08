@@ -8,20 +8,29 @@ import android.view.TextureView;
 import android.view.ViewGroup;
 import android.view.View;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Set;
 import java.util.Collections;
 import java.util.WeakHashMap;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 
-/** Supplied 40.7.0: use the player's own texture wrapper within feed initialization only. */
+/**
+ * Feed TextureView center-crop. Factory class is obfuscated per Douyin release
+ * ({@code X.0GO1} in 40.7.0, {@code X.0Esm} in 41.4.0); resolved by name list then shape.
+ */
 final class DouyinPlayerTextureHooks {
     private static final ThreadLocal<Integer> FEED = ThreadLocal.withInitial(() -> 0);
     private static boolean reported;
     private static final Set<TextureView> TEXTURES = Collections.newSetFromMap(new WeakHashMap<>());
     private static final ThreadLocal<Boolean> CROPPING = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    /** Obfuscated surface factory; first match with (ViewGroup,Z) + getView wins. */
+    private static final String[] FACTORIES = {
+            "X.0Esm", // 41.4.0 (410401)
+            "X.0GO1", // 40.7.0
+    };
+
     static void install(XposedModule module, ClassLoader loader) throws ReflectiveOperationException {
         // TextureView.mUpdateListener calls updateLayer() for every decoder frame.
         // updateLayerAndInvalidate() covers opacity/visibility changes, not the steady video path.
@@ -43,9 +52,10 @@ final class DouyinPlayerTextureHooks {
         Class<?> feed = Class.forName("com.ss.android.ugc.aweme.feed.ui.FeedVideoPlayerView", false, loader);
         Field parent = feed.getDeclaredField("a");
         parent.setAccessible(true);
-        Class<?> factory = Class.forName("X.0GO1", false, loader);
-        Method create = factoryMethod(factory);
-        Method output = outputMethod(factory);
+        Method create = findFactory(loader);
+        if (create == null) throw new NoSuchMethodException("Douyin feed texture factory");
+        Method output = create.getDeclaringClass().getMethod("getView");
+        String factoryName = create.getDeclaringClass().getName();
         module.hook(feed.getDeclaredMethod("LJJIJIIJIL"))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     if (!DouyinTargetPolicy.enabled())
@@ -60,7 +70,7 @@ final class DouyinPlayerTextureHooks {
         module.hook(create).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
             if (!DouyinTargetPolicy.enabled() || FEED.get() == 0)
                 return chain.proceed();
-            // Verified false branch wraps KeepSurfaceTextureView; preserve native ownership.
+            // false branch wraps KeepSurfaceTextureView; preserve native ownership.
             Object result = chain.proceed(new Object[] {chain.getArg(0), false});
             Object view = result == null ? null : output.invoke(result);
             if (view instanceof TextureView) {
@@ -72,12 +82,14 @@ final class DouyinPlayerTextureHooks {
                 if (texture.isAttachedToWindow()) TEXTURES.add(texture);
                 if (!reported) {
                     reported = true;
-                    android.util.Log.w("MyHyperModifier", "Douyin native feed texture selected (40.7.0)");
+                    android.util.Log.w("MyHyperModifier",
+                            "Douyin native feed texture selected (" + factoryName + ")");
                 }
             }
             return result;
         });
     }
+
     /**
      * After the player writes its fit matrix, replace it with a centered cover crop when the
      * video and the view share orientation. A mismatch (landscape clip on a portrait phone) is
@@ -130,10 +142,32 @@ final class DouyinPlayerTextureHooks {
         return null;
     }
 
-    private static Method factoryMethod(Class<?> type) throws NoSuchMethodException {
-        return type.getDeclaredMethod("LJIILIIL", ViewGroup.class, boolean.class);
+    private static Method findFactory(ClassLoader loader) {
+        for (String name : FACTORIES) {
+            Class<?> type;
+            try {
+                type = Class.forName(name, false, loader);
+            } catch (ClassNotFoundException error) {
+                continue;
+            }
+            Method create = null;
+            boolean hasView = false;
+            for (Method method : type.getDeclaredMethods()) {
+                if (method.getName().equals("getView") && method.getParameterCount() == 0 &&
+                        View.class.isAssignableFrom(method.getReturnType())) hasView = true;
+                if (!Modifier.isStatic(method.getModifiers())) continue;
+                Class<?>[] params = method.getParameterTypes();
+                if (params.length == 2 && params[0] == ViewGroup.class && params[1] == boolean.class &&
+                        method.getReturnType() == type) {
+                    if (create != null) { create = null; break; }
+                    create = method;
+                }
+            }
+            if (create != null && hasView) return create;
+        }
+        return null;
     }
-    private static Method outputMethod(Class<?> type) throws NoSuchMethodException { return type.getMethod("getView"); }
+
     private static boolean homepage(Context context) {
         for (int i = 0; context != null && i < 12; i++) {
             String name = context.getClass().getName();
