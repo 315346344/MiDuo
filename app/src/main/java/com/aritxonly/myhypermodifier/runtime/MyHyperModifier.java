@@ -42,7 +42,11 @@ public final class MyHyperModifier extends XposedModule {
         String processName = Application.getProcessName();
         if (!packageName.equals(processName)) return;
 
+        // Recommended scope is SystemUI + Douyin only. LSPosed may still inject leftover packages
+        // (WeChat / Taobao / …) from older installs — restore their status bars, install nothing else.
         if (!DOUYIN.equals(packageName) && !SYSTEM_UI.equals(packageName)) {
+            installSafely(packageName, "遗留作用域状态栏恢复",
+                    () -> LegacyScopeStatusBarRestore.install(this, packageName));
             return;
         }
 

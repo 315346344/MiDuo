@@ -68,9 +68,7 @@ final class DouyinHooks {
             });
             try { installChromePin(module); }
             catch (Throwable error) { module.log(Log.WARN, "MyHyperModifier", "Douyin chrome pin unavailable", error); }
-            // Optional media/immersion adapters must never prevent the core dock lifecycle.
-            try { DouyinWindowGuard.install(module); }
-            catch (Throwable error) { module.log(Log.WARN, "MyHyperModifier", "Douyin window guard unavailable", error); }
+            // Floating dock immersion is gone; do not install WindowGuard leftovers.
             try { DouyinPlayerTextureHooks.install(module, loader); }
             catch (Throwable error) { module.log(Log.WARN, "MyHyperModifier", "Douyin player texture unavailable", error); }
             Class<?> space = Class.forName("com.ss.android.ugc.aweme.feed.ui.bottom.BottomSpace", false, loader);
@@ -166,7 +164,10 @@ final class DouyinHooks {
         return bar.getDeclaredMethod("dispatchTouchEvent", MotionEvent.class);
     }
 
-    /** Douyin sets controls VISIBLE again after our pass. Pin the flag write itself. */
+    /**
+     * Douyin sets controls VISIBLE again after our pass. Pin the flag write itself.
+     * Alpha is never pinned: a surface under a parent with alpha 0 composites as black.
+     */
     private static void installChromePin(XposedModule module) throws NoSuchMethodException {
         Method setFlags = View.class.getDeclaredMethod("setFlags", int.class, int.class);
         module.hook(setFlags).setId("douyin-chrome-visibility")
@@ -177,15 +178,6 @@ final class DouyinHooks {
                     int pinned = DouyinPlaybackChrome.pinnedFlags((View) chain.getThisObject(), flags, mask);
                     if (pinned == flags) return chain.proceed();
                     return chain.proceed(new Object[] {pinned, mask});
-                });
-        Method setAlpha = View.class.getMethod("setAlpha", float.class);
-        module.hook(setAlpha).setId("douyin-chrome-alpha")
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
-                    if (!DouyinPlaybackChrome.holdHidden) return chain.proceed();
-                    float alpha = (float) chain.getArg(0);
-                    float pinned = DouyinPlaybackChrome.pinnedAlpha((View) chain.getThisObject(), alpha);
-                    if (pinned == alpha) return chain.proceed();
-                    return chain.proceed(new Object[] {pinned});
                 });
     }
 

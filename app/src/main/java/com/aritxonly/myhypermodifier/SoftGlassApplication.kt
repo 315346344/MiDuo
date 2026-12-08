@@ -8,10 +8,12 @@ import io.github.libxposed.service.XposedServiceHelper
 class SoftGlassApplication : Application(), XposedServiceHelper.OnServiceListener {
     override fun onCreate() {
         super.onCreate()
+        LegacyPrefsCleanup.scrub(this)
         XposedServiceHelper.registerListener(this)
     }
 
     override fun onServiceBind(service: XposedService) {
+        LegacyPrefsCleanup.scrub(this)
         ModifierSettingsStore.onXposedServiceBound(this, service)
         ModuleFrameworkState.onServiceBound(
             apiVersion = service.apiVersion,

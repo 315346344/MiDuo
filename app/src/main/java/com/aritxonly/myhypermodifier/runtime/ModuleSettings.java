@@ -68,7 +68,7 @@ final class ModuleSettings {
     // ---- Douyin -----------------------------------------------------------
     static volatile boolean douyinFloatingNavigationEnabled = true;
     static volatile boolean douyinIdleAutoHideEnabled = true;
-    /** Prefs/UI placeholder for pinch-out clear; runtime not wired yet. */
+    /** Keeps a pinch-out clear across video changes until a pinch-in. */
     static volatile boolean douyinPinchClearEnabled = false;
     static volatile boolean douyinCollapseDanmakuEnabled = false;
     static volatile boolean douyinVideoCropFillEnabled = false;

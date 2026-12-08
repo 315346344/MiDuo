@@ -27,7 +27,7 @@ data class ModifierSettings(
     val douyinFloatingNavigationEnabled: Boolean =
         ModuleDefaultValues.DOUYIN_FLOATING_NAVIGATION_ENABLED,
     val douyinIdleAutoHideEnabled: Boolean = true,
-    /** Prefs/UI placeholder for pinch-out clear; runtime not wired yet. */
+    /** Keeps a pinch-out clear across video changes until a pinch-in. */
     val douyinPinchClearEnabled: Boolean = false,
     val douyinCollapseDanmakuEnabled: Boolean = false,
     val douyinVideoCropFillEnabled: Boolean = false,
@@ -69,6 +69,7 @@ object ModifierSettingsStore {
 
     fun load(context: Context): ModifierSettings {
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        LegacyPrefsCleanup.scrub(preferences)
         return ModifierSettings(
             moduleHooksEnabled = preferences.getBoolean(KEY_MODULE_HOOKS_ENABLED, true),
             gestureHandleEnabled = preferences.getBoolean(KEY_GESTURE_HANDLE_ENABLED, false),

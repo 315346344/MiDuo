@@ -1,6 +1,12 @@
 package com.aritxonly.myhypermodifier
 
 import android.app.Activity
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.MotionEvent
 import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
@@ -12,31 +18,65 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.hypot
 
 /**
  * Douyin playback extras. The floating dock is not shown.
- * Idle chrome clear keeps the on-screen video or still photo and conceals feed chrome.
- * Touch restores chrome. Status-bar hiding stays on its own switch.
- * Pinch-out clear is UI/prefs only for now; no runtime wiring.
  *
- * Black-screen rule: only the on-screen media is kept. Visibility is pinned; alpha is not.
+ * Idle clear: after 3 s without touch only the on-screen video or still photo stays; the next
+ * touch brings the chrome back.
+ *
+ * Pinch clear: Douyin drops its own pinch-out clear when the feed moves to another video. With
+ * the switch on, a pinch-out over a playing feed video keeps every page of that feed cleared
+ * until a pinch-in, across video changes and Activity re-creation. Touches are only observed;
+ * Douyin still receives every event.
+ *
+ * Black-screen rules: a view that holds a player or picture is never hidden, pages of a pager are
+ * never hidden (the next video must scroll in visible), and only visibility is written. While a
+ * view is hidden, what Douyin asks for is recorded and put back on reveal.
  */
 internal object DouyinPlaybackChrome {
+    private const val TAG = "MyHyperModifier"
     private const val VISIBILITY_MASK = 0x0000000C
-    /** True while idle chrome must stay invisible. View.setFlags checks this before the map. */
+    private const val IDLE_HIDE_MS = 3_000L
+    private const val IDLE_WALK_MS = 350L
+    private const val PINCH_WALK_MS = 200L
+    /** A layout pass may add page chrome; walking before that frame draws avoids a flash. */
+    private const val PINCH_LAYOUT_WALK_MS = 32L
+    /** Without a feed video this long (profile, search, panels) the chrome comes back. */
+    private const val PINCH_FEED_LOST_MS = 1_000L
+    private const val PINCH_NONE = 0
+    private const val PINCH_OUT = 1
+    private const val PINCH_IN = -1
+
+    /** True while chrome must stay invisible. View.setFlags checks this before the map. */
     @JvmField
     var holdHidden: Boolean = false
 
-    private var restoring = false
-    private class Saved(val visibility: Int, val alpha: Float)
+    private enum class Mode { NONE, IDLE, PINCH }
+
+    /** Process-wide so it survives video changes and Activity re-creation. */
+    private var pinchKept = false
+    private val mainThread: Thread = Looper.getMainLooper().thread
+    private var selfWrite = false
+
+    /** [visibility] is what Douyin last asked for while the view was hidden. */
+    private class Saved(var visibility: Int)
 
     private val concealed = WeakHashMap<View, Saved>()
-    private val hiddenDanmaku = WeakHashMap<View, Int>()
+    private val scratch = ArrayList<View>()
+    private val chain = HashSet<View>()
+    private val pagerTypes = HashMap<Class<*>, Boolean>()
     private var watcher: ViewTreeObserver.OnPreDrawListener? = null
+    private var layoutWatcher: ViewTreeObserver.OnGlobalLayoutListener? = null
     private var watched: View? = null
+    private var layoutDirty = false
     private var lastWalkAtMs = 0L
+    private var feedLostAtMs = 0L
     private var reportedMiss = false
-    private val sessions = java.util.concurrent.CopyOnWriteArrayList<Session>()
+    private var reportedNoFeed = false
+    private val sessions = CopyOnWriteArrayList<Session>()
     /** Views that are the current picture or player. Their ancestor chains stay visible. */
     private var protectedMedia: List<View> = emptyList()
 
@@ -47,28 +87,20 @@ internal object DouyinPlaybackChrome {
     }
 
     /**
-     * Douyin writes VISIBLE again after our pre-draw pass, which is the flicker.
-     * Pin the visibility bits when the call is changing visibility of a concealed view.
+     * Douyin writes VISIBLE again after our pass, which is the flicker. Keep a hidden view
+     * INVISIBLE and record the request so revealing restores Douyin's latest choice.
      */
     @JvmStatic
     fun pinnedFlags(view: View, flags: Int, mask: Int): Int {
-        if (!holdHidden || restoring) return flags
+        if (!holdHidden || selfWrite) return flags
         if (mask and VISIBILITY_MASK != VISIBILITY_MASK) return flags
-        if (!isConcealed(view)) return flags
+        // Async inflation sets visibility off the main thread; the map is main-thread only.
+        if (Thread.currentThread() !== mainThread) return flags
+        val saved = concealed[view] ?: return flags
+        val requested = flags and VISIBILITY_MASK
+        saved.visibility = requested
+        if (requested == View.GONE) return flags
         return (flags and VISIBILITY_MASK.inv()) or View.INVISIBLE
-    }
-
-    /**
-     * Do not force alpha to 0. A TextureView or SurfaceView whose parent alpha is 0
-     * composites as black, which is the intermittent black screen.
-     */
-    @JvmStatic
-    fun pinnedAlpha(view: View, alpha: Float): Float = alpha
-
-    private fun isConcealed(view: View): Boolean = try {
-        concealed.containsKey(view)
-    } catch (_: Throwable) {
-        false
     }
 
     fun applyStatusBar(activity: Activity, hide: Boolean) {
@@ -85,52 +117,100 @@ internal object DouyinPlaybackChrome {
     fun attach(activity: Activity) {
         val session = session(activity)
         session.foreground = true
-        session.lastTouchAtMs = android.os.SystemClock.uptimeMillis()
+        session.lastTouchAtMs = SystemClock.uptimeMillis()
         session.statusApplied = null
-        if (session.chromeHidden) {
-            session.chromeHidden = false
-            onDockIdleHidden(activity, false)
-        }
+        if (session.applied == Mode.IDLE) applyMode(activity, session, Mode.NONE)
         session.start()
     }
 
     fun pause(activity: Activity) {
-        val session = sessions.firstOrNull { it.activity.get() === activity } ?: return
+        val session = sessionOf(activity) ?: return
         session.foreground = false
         activity.window?.decorView?.removeCallbacks(session)
-        if (session.chromeHidden) {
-            session.chromeHidden = false
-            onDockIdleHidden(activity, false)
-        }
+        // A kept pinch clear stays behind dialogs and panels; idle clear does not.
+        if (session.applied == Mode.IDLE) applyMode(activity, session, Mode.NONE)
     }
 
     fun dispose(activity: Activity) {
+        val session = sessionOf(activity)
         pause(activity)
+        if (session != null && session.applied != Mode.NONE) applyMode(activity, session, Mode.NONE)
         sessions.removeAll { it.activity.get() === activity || it.activity.get() == null }
     }
 
-    fun onTouch(activity: Activity) {
-        val session = sessions.firstOrNull { it.activity.get() === activity } ?: return
-        session.lastTouchAtMs = android.os.SystemClock.uptimeMillis()
-        if (!session.chromeHidden) return
-        session.chromeHidden = false
-        onDockIdleHidden(activity, false)
+    fun onTouch(activity: Activity, event: MotionEvent) {
+        val session = sessionOf(activity) ?: return
+        session.lastTouchAtMs = SystemClock.uptimeMillis()
+        when (session.trackPinch(event, activity.resources.displayMetrics.density)) {
+            PINCH_OUT -> if (!pinchKept && pinchClearArmed()) keepPinchClear(activity, session)
+            PINCH_IN -> if (pinchKept) {
+                pinchKept = false
+                Log.i(TAG, "Douyin pinch clear released")
+                session.start()
+            }
+        }
+        if (session.applied == Mode.IDLE) applyMode(activity, session, Mode.NONE)
     }
 
-    private fun chromeClearArmed(): Boolean =
+    private fun keepPinchClear(activity: Activity, session: Session) {
+        val decor = activity.window?.decorView as? ViewGroup ?: return
+        val screenW = decor.width
+        val screenH = decor.height
+        val playing = screenW > 0 && screenH > 0 &&
+            feedOf(feedMedia(decor, screenW, screenH, playersOnly = true), screenW, screenH) != null
+        if (!playing) {
+            if (!reportedNoFeed) {
+                reportedNoFeed = true
+                Log.w(TAG, "Douyin pinch clear not kept: no feed video playing on screen")
+            }
+            return
+        }
+        pinchKept = true
+        Log.i(TAG, "Douyin pinch clear kept across videos")
+        session.start()
+    }
+
+    /** Floating-dock callback; the dock is not attached in this build. */
+    fun onDockIdleHidden(activity: Activity, hidden: Boolean) {
+        val session = sessionOf(activity) ?: return
+        if (session.applied == Mode.PINCH) return
+        applyMode(activity, session, if (hidden && idleClearArmed()) Mode.IDLE else Mode.NONE)
+    }
+
+    private fun idleClearArmed(): Boolean =
         ModuleSettings.moduleHooksEnabled && ModuleSettings.douyinIdleAutoHideEnabled
 
-    private fun session(activity: Activity): Session {
-        sessions.firstOrNull { it.activity.get() === activity }?.let { return it }
-        return Session(activity).also { sessions.add(it) }
+    private fun pinchClearArmed(): Boolean =
+        ModuleSettings.moduleHooksEnabled && ModuleSettings.douyinPinchClearEnabled
+
+    private fun applyMode(activity: Activity, session: Session, mode: Mode) {
+        if (session.applied != mode) {
+            if (session.applied != Mode.NONE) revealNonVideo()
+            session.applied = mode
+            lastWalkAtMs = 0L
+        }
+        when (mode) {
+            Mode.NONE -> Unit
+            Mode.IDLE -> concealIdle(activity, session)
+            Mode.PINCH -> concealFeed(activity, session, PINCH_WALK_MS)
+        }
     }
+
+    private fun sessionOf(activity: Activity): Session? =
+        sessions.firstOrNull { it.activity.get() === activity }
+
+    private fun session(activity: Activity): Session =
+        sessionOf(activity) ?: Session(activity).also { sessions.add(it) }
 
     private class Session(activity: Activity) : Runnable {
         val activity = WeakReference(activity)
         var foreground = true
-        var lastTouchAtMs = android.os.SystemClock.uptimeMillis()
-        var chromeHidden = false
+        var lastTouchAtMs = SystemClock.uptimeMillis()
+        var applied = Mode.NONE
         var statusApplied: Boolean? = null
+        private var pinchTracking = false
+        private var pinchStartSpan = 0f
+        private var pinchLastSpan = 0f
 
         fun start() {
             val host = activity.get() ?: return
@@ -147,178 +227,422 @@ internal object DouyinPlaybackChrome {
             }
         }
 
+        /** Two-finger gestures only; reports the direction when the first of the two lifts. */
+        fun trackPinch(event: MotionEvent, density: Float): Int {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    pinchTracking = false
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    pinchTracking = event.pointerCount == 2
+                    if (pinchTracking) {
+                        pinchStartSpan = span(event)
+                        pinchLastSpan = pinchStartSpan
+                    }
+                }
+                MotionEvent.ACTION_MOVE ->
+                    if (pinchTracking && event.pointerCount == 2) pinchLastSpan = span(event)
+                MotionEvent.ACTION_POINTER_UP -> if (pinchTracking) {
+                    pinchTracking = false
+                    if (event.pointerCount == 2) pinchLastSpan = span(event)
+                    return classifyPinch(pinchStartSpan, pinchLastSpan, density)
+                }
+            }
+            return PINCH_NONE
+        }
+
         override fun run() {
             val host = activity.get() ?: return
             if (!foreground || host.isDestroyed || host.isFinishing) return
-            val enabled = ModuleSettings.moduleHooksEnabled
-            val hideStatus = enabled && ModuleSettings.douyinHideStatusBar
+            val hideStatus = ModuleSettings.moduleHooksEnabled && ModuleSettings.douyinHideStatusBar
             if (statusApplied != hideStatus) {
                 statusApplied = hideStatus
                 applyStatusBar(host, hideStatus)
             }
-            val idle = enabled && ModuleSettings.douyinIdleAutoHideEnabled
-            val next = idle &&
-                android.os.SystemClock.uptimeMillis() - lastTouchAtMs >= 3_000L
-            if (next != chromeHidden || next) {
-                chromeHidden = next
-                onDockIdleHidden(host, next)
+            if (pinchKept && !pinchClearArmed()) pinchKept = false
+            val idle = idleClearArmed() &&
+                SystemClock.uptimeMillis() - lastTouchAtMs >= IDLE_HIDE_MS
+            val mode = when {
+                pinchKept -> Mode.PINCH
+                idle -> Mode.IDLE
+                else -> Mode.NONE
             }
+            applyMode(host, this, mode)
             host.window?.decorView?.postOnAnimation(this)
         }
     }
 
-    fun onDockIdleHidden(activity: Activity, hidden: Boolean) {
-        val clean = hidden && chromeClearArmed()
-        if (!clean) {
-            revealNonVideo()
-        } else {
-            concealNonVideo(activity)
-        }
-        val collapseDanmaku = clean && ModuleSettings.douyinCollapseDanmakuEnabled
-        if (!collapseDanmaku) {
-            restoreDanmaku()
-            return
-        }
-        val root = activity.window?.decorView as? ViewGroup ?: return
-        val found = ArrayList<View>(8)
-        walkDanmaku(root, 0, found)
-        if (found.isEmpty()) {
-            if (!reportedMiss) {
-                reportedMiss = true
-                android.util.Log.w(
-                    "MyHyperModifier",
-                    "Douyin danmaku view not found; class name has no Danmaku/Barrage",
-                )
-            }
-            return
-        }
-        found.forEach { view ->
-            if (!protectsMedia(view)) conceal(view)
+    private fun span(event: MotionEvent): Float =
+        hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
+
+    private fun classifyPinch(start: Float, end: Float, density: Float): Int {
+        if (start < 16f * density) return PINCH_NONE
+        val travel = 32f * density
+        return when {
+            end >= start * 1.15f && end - start >= travel -> PINCH_OUT
+            end <= start * 0.87f && start - end >= travel -> PINCH_IN
+            else -> PINCH_NONE
         }
     }
 
-    private fun concealNonVideo(activity: Activity) {
+    /** Idle clear: keep the on-screen picture or player, hide its siblings up to DecorView. */
+    private fun concealIdle(activity: Activity, session: Session) {
         val decor = activity.window?.decorView as? ViewGroup ?: return
-        val now = android.os.SystemClock.uptimeMillis()
-        if (now - lastWalkAtMs >= 350L) {
-            lastWalkAtMs = now
-            val screenW = decor.width
-            val screenH = decor.height
-            if (screenW <= 0 || screenH <= 0) return
-            val media = onScreenMedia(decor, screenW, screenH)
-            if (media.isEmpty()) {
-                // No trusted picture or player this pass. Keep prior chrome state.
-                releaseUnsafeConcealed(null)
-                return
-            }
-            protectedMedia = media
-            val keep = HashSet<View>()
-            for (item in media) {
-                var current: View? = item
-                while (current != null) {
-                    keep.add(current)
-                    current = current.parent as? View
-                }
-            }
-            releaseUnsafeConcealed(keep)
-            // Hide siblings of every kept picture/player, up to the decor.
-            // A branch that still holds one of them is left alone.
-            for (item in media) {
-                var node: View? = item
-                while (node != null && node !== decor) {
-                    val parent = node.parent as? ViewGroup ?: break
-                    for (index in 0 until parent.childCount) {
-                        val child = parent.getChildAt(index)
-                        if (child === node || child.visibility == View.GONE) continue
-                        if (protectsMedia(child)) continue
-                        conceal(child)
-                    }
-                    node = parent
-                }
-            }
+        val now = SystemClock.uptimeMillis()
+        if (now - lastWalkAtMs < IDLE_WALK_MS) return
+        lastWalkAtMs = now
+        val screenW = decor.width
+        val screenH = decor.height
+        if (screenW <= 0 || screenH <= 0) return
+        val media = onScreenMedia(decor, screenW, screenH)
+        if (media.isEmpty()) {
+            // No trusted picture or player this pass. Keep prior chrome state.
+            releaseUnsafeConcealed()
+            return
         }
+        protectedMedia = media
+        releaseUnsafeConcealed()
+        releaseDecorChrome(decor)
+        for (item in media) concealAround(item, decor) { protectsMedia(it) }
+        collapseDanmaku(decor)
         reassert()
-        ensureWatcher(decor)
+        ensureWatcher(decor, session)
     }
 
-    /** Put back anything that would black out the playing surface. */
-    private fun releaseUnsafeConcealed(keep: Set<View>?) {
-        val snapshot = concealed.entries.toList()
-        snapshot.forEach { (view, saved) ->
-            val unsafe = (keep != null && view in keep) || protectsMedia(view)
-            if (!unsafe) return@forEach
-            restoring = true
-            try {
-                concealed.remove(view)
-                if (view.isAttachedToWindow) {
-                    if (view.alpha != saved.alpha) view.alpha = saved.alpha
-                    if (view.visibility != saved.visibility) view.visibility = saved.visibility
-                }
-            } finally {
-                restoring = false
+    /**
+     * Pinch clear: in every page of the feed pager keep only players and pictures, and hide the
+     * chrome around the pager (tabs, bottom bar). Pages stay, so the next video scrolls in clean.
+     */
+    private fun concealFeed(activity: Activity, session: Session, minIntervalMs: Long) {
+        val decor = activity.window?.decorView as? ViewGroup ?: return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastWalkAtMs < minIntervalMs) return
+        lastWalkAtMs = now
+        layoutDirty = false
+        val screenW = decor.width
+        val screenH = decor.height
+        if (screenW <= 0 || screenH <= 0) return
+        val media = feedMedia(decor, screenW, screenH, playersOnly = false)
+        // Every picture or player on screen stays visible, inside the feed or not.
+        protectedMedia = media
+        releaseUnsafeConcealed()
+        val pager = feedOf(media, screenW, screenH)
+        if (pager == null) {
+            // Stay armed: the next feed video on screen is cleared again.
+            if (feedLostAtMs == 0L) {
+                feedLostAtMs = now
+            } else if (now - feedLostAtMs >= PINCH_FEED_LOST_MS && concealed.isNotEmpty()) {
+                revealNonVideo()
             }
+            return
         }
-        if (concealed.isEmpty()) holdHidden = false
+        feedLostAtMs = 0L
+        releaseDecorChrome(decor)
+        for (index in 0 until pager.childCount) {
+            concealPageChrome(pager.getChildAt(index), screenW, screenH)
+        }
+        concealAround(pager, decor) { holdsMedia(it, screenW, screenH) }
+        collapseDanmaku(decor)
+        reassert()
+        ensureWatcher(decor, session)
+    }
+
+    /** Hide the siblings of [start] and of each ancestor below DecorView. */
+    private inline fun concealAround(start: View, decor: ViewGroup, keep: (View) -> Boolean) {
+        var node = start
+        while (true) {
+            val parent = node.parent as? ViewGroup ?: return
+            // DecorView children hold the status / navigation bar backgrounds.
+            if (parent === decor) return
+            // Pages of a pager stay: auto-advance or a swipe must not bring in a hidden page.
+            if (!isPager(parent)) {
+                for (index in 0 until parent.childCount) {
+                    val child = parent.getChildAt(index)
+                    if (child === node || child.visibility == View.GONE) continue
+                    if (keep(child)) release(child) else conceal(child)
+                }
+            }
+            node = parent
+        }
+    }
+
+    /** Inside one feed page keep the branches that hold a player or picture; hide the rest. */
+    private fun concealPageChrome(page: View, screenW: Int, screenH: Int) {
+        if (page !is ViewGroup || page.visibility == View.GONE) return
+        val holders = HashSet<View>()
+        collectHolders(page, page, screenW, screenH, holders)
+        // A page with nothing to show yet is left as Douyin drew it.
+        if (holders.isEmpty()) return
+        for (holder in holders) {
+            if (concealed.containsKey(holder)) release(holder)
+        }
+        hideAround(page, holders)
+    }
+
+    private fun collectHolders(
+        page: View,
+        view: View,
+        screenW: Int,
+        screenH: Int,
+        out: MutableSet<View>,
+    ) {
+        if (isFeedMedia(view, screenW, screenH)) {
+            var current: View? = view
+            while (current != null && out.add(current) && current !== page) {
+                current = current.parent as? View
+            }
+            return
+        }
+        if (view !is ViewGroup) return
+        for (index in 0 until view.childCount) {
+            collectHolders(page, view.getChildAt(index), screenW, screenH, out)
+        }
+    }
+
+    private fun hideAround(group: ViewGroup, holders: Set<View>) {
+        // Photo carousels and other inner pagers keep every page.
+        val pages = isPager(group)
+        for (index in 0 until group.childCount) {
+            val child = group.getChildAt(index)
+            if (child in holders) {
+                if (child is ViewGroup) hideAround(child, holders)
+                continue
+            }
+            if (pages || child.visibility == View.GONE) continue
+            // An empty container may receive the player next; hidden, its first frame waits.
+            if (child is ViewGroup && child.childCount == 0) continue
+            conceal(child)
+        }
+    }
+
+    /** On-screen players, and pictures unless [playersOnly], nearest to the centre first. */
+    private fun feedMedia(
+        decor: ViewGroup,
+        screenW: Int,
+        screenH: Int,
+        playersOnly: Boolean,
+    ): List<View> {
+        val players = ArrayList<View>(4)
+        val pictures = ArrayList<View>(4)
+        collectMedia(decor, screenW, screenH, players, pictures, feed = true)
+        // Media in a branch an earlier pass hid still counts, or it could never come back.
+        val media = ArrayList(onScreen(decor, players, throughConceal = true))
+        if (!playersOnly) media.addAll(onScreen(decor, pictures, throughConceal = true))
+        sortByCenterDistance(decor, media)
+        return media
+    }
+
+    private fun feedOf(media: List<View>, screenW: Int, screenH: Int): ViewGroup? {
+        for (item in media) {
+            feedPagerOf(item, screenW, screenH)?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * Douyin's feed pages are *ViewHolder* roots, so that pager wins over an inner container
+     * whose name also says Pager. Otherwise the nearest pager whose page holds a player.
+     */
+    private fun feedPagerOf(media: View, screenW: Int, screenH: Int): ViewGroup? {
+        var fallback: ViewGroup? = null
+        var page: View = media
+        var parent = media.parent
+        while (parent is ViewGroup) {
+            if (isPager(parent)) {
+                if (page.javaClass.name.contains("ViewHolder")) return parent
+                if (fallback == null && holdsPlayer(page, screenW, screenH)) fallback = parent
+            }
+            page = parent
+            parent = parent.parent
+        }
+        return fallback
+    }
+
+    /** ViewPager- or RecyclerView-like: children are pages or items, never chrome to hide. */
+    private fun isPager(view: View): Boolean = pagerTypes.getOrPut(view.javaClass) {
+        var type: Class<*>? = view.javaClass
+        var pager = false
+        while (type != null && type != View::class.java) {
+            val name = type.name
+            if (name.contains("Pager") || name.contains("RecyclerView")) {
+                pager = true
+                break
+            }
+            type = type.superclass
+        }
+        pager
+    }
+
+    private fun holdsPlayer(view: View, screenW: Int, screenH: Int): Boolean {
+        if (view is TextureView || view is SurfaceView) return isFeedPlayer(view, screenW, screenH)
+        if (view !is ViewGroup) return false
+        for (index in 0 until view.childCount) {
+            if (holdsPlayer(view.getChildAt(index), screenW, screenH)) return true
+        }
+        return false
+    }
+
+    private fun holdsMedia(view: View, screenW: Int, screenH: Int): Boolean {
+        if (isFeedMedia(view, screenW, screenH)) return true
+        if (view !is ViewGroup) return false
+        for (index in 0 until view.childCount) {
+            if (holdsMedia(view.getChildAt(index), screenW, screenH)) return true
+        }
+        return false
+    }
+
+    private fun isFeedMedia(view: View, screenW: Int, screenH: Int): Boolean = when (view) {
+        is TextureView, is SurfaceView -> isFeedPlayer(view, screenW, screenH)
+        is ImageView -> isFeedPicture(view, screenW, screenH)
+        else -> false
+    }
+
+    /** Tall like a portrait video or wide like a landscape one. */
+    private fun isFeedPlayer(view: View, screenW: Int, screenH: Int): Boolean =
+        (view.width > screenW * 0.30f && view.height > screenH * 0.40f) ||
+            (view.width > screenW * 0.60f && view.height > screenH * 0.15f)
+
+    /** A gradient or flat-colour image is a readability mask, not a picture. */
+    private fun isFeedPicture(view: ImageView, screenW: Int, screenH: Int): Boolean {
+        val large = (view.width > screenW * 0.40f && view.height > screenH * 0.28f) ||
+            (view.width > screenW * 0.25f && view.height > screenH * 0.60f)
+        if (!large) return false
+        val picture = view.drawable ?: return false
+        return picture !is GradientDrawable && picture !is ColorDrawable
+    }
+
+    /** Put back anything that would black out the protected picture or player. */
+    private fun releaseUnsafeConcealed() {
+        if (concealed.isEmpty() || protectedMedia.isEmpty()) return
+        fillProtectedChain()
+        snapshotConcealed()
+        for (view in scratch) {
+            if (view in chain) release(view)
+        }
+        scratch.clear()
+        chain.clear()
+    }
+
+    /** Every protected picture or player and its ancestors, for per-frame lookups. */
+    private fun fillProtectedChain() {
+        chain.clear()
+        for (item in protectedMedia) {
+            var current: View? = item
+            while (current != null && chain.add(current)) current = current.parent as? View
+        }
+    }
+
+    /** Status / nav chrome sits under DecorView; put it back if an older build hid it. */
+    private fun releaseDecorChrome(decor: ViewGroup) {
+        if (concealed.isEmpty()) return
+        snapshotConcealed()
+        for (view in scratch) {
+            if (view.parent === decor) release(view)
+        }
+        scratch.clear()
+    }
+
+    private fun snapshotConcealed() {
+        scratch.clear()
+        scratch.addAll(concealed.keys)
     }
 
     private fun conceal(view: View) {
         if (protectsMedia(view)) return
-        if (!concealed.containsKey(view)) concealed[view] = Saved(view.visibility, view.alpha)
+        if (!concealed.containsKey(view)) {
+            if (view.visibility == View.GONE) return
+            concealed[view] = Saved(view.visibility)
+        }
         holdHidden = true
-        if (view.visibility != View.INVISIBLE) view.visibility = View.INVISIBLE
+        if (view.visibility == View.VISIBLE) writeVisibility(view, View.INVISIBLE)
+    }
+
+    private fun release(view: View) {
+        val saved = concealed.remove(view) ?: return
+        if (view.visibility != saved.visibility) writeVisibility(view, saved.visibility)
+        if (concealed.isEmpty()) holdHidden = false
+    }
+
+    private fun writeVisibility(view: View, visibility: Int) {
+        selfWrite = true
+        try {
+            view.visibility = visibility
+        } finally {
+            selfWrite = false
+        }
     }
 
     private fun reassert() {
-        concealed.entries.toList().forEach { (view, _) ->
-            if (!view.isAttachedToWindow) return@forEach
-            if (protectsMedia(view)) {
-                releaseUnsafeConcealed(setOf(view))
-                return@forEach
+        if (concealed.isEmpty()) return
+        fillProtectedChain()
+        snapshotConcealed()
+        for (view in scratch) {
+            if (view in chain) {
+                release(view)
+                continue
             }
-            if (view.visibility != View.INVISIBLE) view.visibility = View.INVISIBLE
+            if (view.isAttachedToWindow && view.visibility == View.VISIBLE) {
+                writeVisibility(view, View.INVISIBLE)
+            }
         }
+        scratch.clear()
+        chain.clear()
     }
 
+    /** Detached (recycled) views are restored too, or they come back hidden later. */
     private fun revealNonVideo() {
         clearWatcher()
         lastWalkAtMs = 0L
-        restoring = true
-        try {
-            val snapshot = concealed.entries.toList()
-            concealed.clear()
-            protectedMedia = emptyList()
+        feedLostAtMs = 0L
+        protectedMedia = emptyList()
+        if (concealed.isEmpty()) {
             holdHidden = false
-            snapshot.forEach { (view, saved) ->
-                if (!view.isAttachedToWindow) return@forEach
-                if (view.alpha != saved.alpha) view.alpha = saved.alpha
-                if (view.visibility != saved.visibility) view.visibility = saved.visibility
-            }
-        } finally {
-            restoring = false
-            holdHidden = false
+            return
+        }
+        val views = ArrayList<View>(concealed.size)
+        val visibilities = ArrayList<Int>(concealed.size)
+        for ((view, saved) in concealed) {
+            views.add(view)
+            visibilities.add(saved.visibility)
+        }
+        concealed.clear()
+        holdHidden = false
+        for (index in views.indices) {
+            val view = views[index]
+            if (view.visibility != visibilities[index]) writeVisibility(view, visibilities[index])
         }
     }
 
-    private fun ensureWatcher(decor: View) {
+    private fun ensureWatcher(decor: View, session: Session) {
         if (watched === decor && watcher != null) return
         clearWatcher()
-        val listener = ViewTreeObserver.OnPreDrawListener {
+        val draw = ViewTreeObserver.OnPreDrawListener {
+            val host = session.activity.get()
+            if (host != null && layoutDirty && session.applied == Mode.PINCH) {
+                concealFeed(host, session, PINCH_LAYOUT_WALK_MS)
+            }
             reassert()
             true
         }
-        decor.viewTreeObserver.addOnPreDrawListener(listener)
-        watcher = listener
+        val layout = ViewTreeObserver.OnGlobalLayoutListener { layoutDirty = true }
+        decor.viewTreeObserver.addOnPreDrawListener(draw)
+        decor.viewTreeObserver.addOnGlobalLayoutListener(layout)
+        watcher = draw
+        layoutWatcher = layout
         watched = decor
     }
 
     private fun clearWatcher() {
         val view = watched
-        val listener = watcher
+        val draw = watcher
+        val layout = layoutWatcher
         watcher = null
+        layoutWatcher = null
         watched = null
-        if (view != null && listener != null && view.viewTreeObserver.isAlive) {
-            view.viewTreeObserver.removeOnPreDrawListener(listener)
-        }
+        if (view == null) return
+        val observer = view.viewTreeObserver
+        if (!observer.isAlive) return
+        if (draw != null) observer.removeOnPreDrawListener(draw)
+        if (layout != null) observer.removeOnGlobalLayoutListener(layout)
     }
 
     /**
@@ -330,9 +654,10 @@ internal object DouyinPlaybackChrome {
     private fun onScreenMedia(decor: View, screenW: Int, screenH: Int): List<View> {
         val surfaces = ArrayList<View>(4)
         val images = ArrayList<View>(4)
-        collectMedia(decor, screenW, screenH, surfaces, images)
-        val shownSurfaces = onScreen(decor, surfaces)
-        val shownImages = onScreen(decor, images)
+        collectMedia(decor, screenW, screenH, surfaces, images, feed = false)
+        // A player whose branch an earlier pass hid still counts, or it could never come back.
+        val shownSurfaces = onScreen(decor, surfaces, throughConceal = true)
+        val shownImages = onScreen(decor, images, throughConceal = false)
         if (shownImages.isEmpty()) return closest(decor, shownSurfaces)?.let { listOf(it) }.orEmpty()
         if (shownSurfaces.isEmpty()) return closest(decor, shownImages)?.let { listOf(it) }.orEmpty()
         val photoOnTop = shownImages.any { image ->
@@ -342,7 +667,7 @@ internal object DouyinPlaybackChrome {
         return closest(decor, chosen)?.let { listOf(it) }.orEmpty()
     }
 
-    private fun onScreen(decor: View, views: List<View>): List<View> {
+    private fun onScreen(decor: View, views: List<View>, throughConceal: Boolean): List<View> {
         if (views.isEmpty()) return emptyList()
         val origin = IntArray(2)
         decor.getLocationOnScreen(origin)
@@ -352,10 +677,26 @@ internal object DouyinPlaybackChrome {
         val bottom = top + decor.height
         val location = IntArray(2)
         return views.filter { view ->
+            val shown = if (throughConceal) shownThroughConceal(view) else view.isShown
+            if (!shown || view.alpha <= 0.4f) return@filter false
             view.getLocationOnScreen(location)
             val cx = location[0] + view.width / 2
             val cy = location[1] + view.height / 2
-            view.isShown && view.alpha > 0.4f && cx in left..right && cy in top..bottom
+            cx in left..right && cy in top..bottom
+        }
+    }
+
+    /** View.isShown, except that our own INVISIBLE over a VISIBLE request does not count. */
+    private fun shownThroughConceal(view: View): Boolean {
+        var current: View = view
+        while (true) {
+            if (current.visibility != View.VISIBLE) {
+                val saved = concealed[current] ?: return false
+                if (current.visibility != View.INVISIBLE || saved.visibility != View.VISIBLE) return false
+            }
+            val parent = current.parent
+            if (parent !is View) return parent != null
+            current = parent
         }
     }
 
@@ -374,29 +715,49 @@ internal object DouyinPlaybackChrome {
         }
     }
 
+    private fun sortByCenterDistance(decor: View, views: MutableList<View>) {
+        if (views.size < 2) return
+        val origin = IntArray(2)
+        decor.getLocationOnScreen(origin)
+        val midX = origin[0] + decor.width / 2
+        val midY = origin[1] + decor.height / 2
+        val location = IntArray(2)
+        val distance = HashMap<View, Long>(views.size * 2)
+        for (view in views) {
+            view.getLocationOnScreen(location)
+            val dx = (location[0] + view.width / 2 - midX).toLong()
+            val dy = (location[1] + view.height / 2 - midY).toLong()
+            distance[view] = dx * dx + dy * dy
+        }
+        views.sortBy { distance[it] ?: Long.MAX_VALUE }
+    }
+
     private fun collectMedia(
         view: View,
         screenW: Int,
         screenH: Int,
         surfaces: MutableList<View>,
         images: MutableList<View>,
+        feed: Boolean,
     ) {
         if (!view.isAttachedToWindow) return
-        val wide = view.width > screenW * 0.40f
-        val tall = view.height > screenH * 0.28f
         when (view) {
             is TextureView, is SurfaceView -> {
-                if (view.width > screenW * 0.30f && view.height > screenH * 0.40f) surfaces.add(view)
+                val large = if (feed) isFeedPlayer(view, screenW, screenH)
+                else view.width > screenW * 0.30f && view.height > screenH * 0.40f
+                if (large) surfaces.add(view)
                 return
             }
             is ImageView -> {
-                if (wide && tall) images.add(view)
+                val large = if (feed) isFeedPicture(view, screenW, screenH)
+                else view.width > screenW * 0.40f && view.height > screenH * 0.28f
+                if (large) images.add(view)
                 return
             }
         }
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) {
-                collectMedia(view.getChildAt(index), screenW, screenH, surfaces, images)
+                collectMedia(view.getChildAt(index), screenW, screenH, surfaces, images, feed)
             }
         }
     }
@@ -435,22 +796,32 @@ internal object DouyinPlaybackChrome {
         return parent.indexOfChild(aboveChild) > parent.indexOfChild(belowChild)
     }
 
+    /** Ancestor-or-self of a protected picture or player. */
     private fun protectsMedia(view: View): Boolean {
         val media = protectedMedia
-        if (media.isEmpty()) return false
-        if (view in media) return true
-        if (view !is ViewGroup) return false
-        for (index in 0 until view.childCount) {
-            if (protectsMedia(view.getChildAt(index))) return true
+        for (index in media.indices) {
+            var current: View? = media[index]
+            while (current != null) {
+                if (current === view) return true
+                current = current.parent as? View
+            }
         }
         return false
     }
 
-    private fun restoreDanmaku() {
-        val snapshot = hiddenDanmaku.entries.toList()
-        hiddenDanmaku.clear()
-        snapshot.forEach { (view, visibility) ->
-            if (view.isAttachedToWindow && view.visibility != visibility) view.visibility = visibility
+    private fun collapseDanmaku(decor: ViewGroup) {
+        if (!ModuleSettings.douyinCollapseDanmakuEnabled) return
+        val found = ArrayList<View>(8)
+        walkDanmaku(decor, 0, found)
+        if (found.isEmpty()) {
+            if (!reportedMiss) {
+                reportedMiss = true
+                Log.w(TAG, "Douyin danmaku view not found; class name has no Danmaku/Barrage")
+            }
+            return
+        }
+        for (view in found) {
+            if (view.parent !== decor) conceal(view)
         }
     }
 

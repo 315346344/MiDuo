@@ -17,9 +17,10 @@ public final class GestureHandleDefaults {
         if (!GestureHandlePresets.MODULE.equals(preset)) return null;
         String added = GestureHandlePresets.MODULE_APPS.get(packageName);
         if (added != null) return added;
+        // configuredScope is ignored: LSPosed often still lists deleted dock targets.
         if (systemApp || packageName.startsWith("com.aritxonly.")
-                || ModuleScopePackage.PACKAGES.contains(packageName)
-                || configuredScope.contains(packageName)) return "hide";
+                || packageName.startsWith("com.insis.")
+                || ModuleScopePackage.PACKAGES.contains(packageName)) return "hide";
         return "immersive";
     }
 }

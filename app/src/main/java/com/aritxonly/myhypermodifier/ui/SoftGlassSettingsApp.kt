@@ -1,5 +1,6 @@
 package com.aritxonly.myhypermodifier.ui
 
+import com.aritxonly.myhypermodifier.ModuleScopePackage
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -259,10 +260,19 @@ private fun HomePage(
         )
     }
 
+    val leftoverScope = scope.filterNot(ModuleScopePackage::isRecommendedScope)
+    val leftoverLabels = leftoverScope.map(ModuleScopePackage::labelFor)
     Card {
         Text(
-            text = "修改设置后需要重启对应应用（或在 LSPosed 中重启作用域）才会重新注入。" +
-                "半自动旋转在右侧「旋转」页。",
+            text = if (leftoverScope.isEmpty()) {
+                "修改设置后需要重启对应应用（或在 LSPosed 中重启作用域）才会重新注入。" +
+                    "半自动旋转在右侧「旋转」页。推荐作用域仅 SystemUI + 抖音。"
+            } else {
+                "LSPosed 仍勾着已删除注入的应用（" +
+                    leftoverLabels.take(6).joinToString("、") +
+                    (if (leftoverLabels.size > 6) " 等 ${leftoverLabels.size} 个" else "") +
+                    "）。请取消勾选，只留系统界面与抖音；然后强停这些应用或重启一次，顶部时间栏才会恢复。"
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -280,17 +290,17 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
         )
         HorizontalDivider()
         SwitchRow(
-            title = "双指外滑清屏",
-            subtitle = "设置项预留，功能稍后接入；当前开关不生效",
+            title = "连续清屏",
+            subtitle = "在播放的视频上双指外滑后一直保持清屏，切换视频也不退出；双指内捏退出",
             checked = settings.douyinPinchClearEnabled,
             onCheckedChange = { onUpdate(settings.copy(douyinPinchClearEnabled = it)) },
         )
         HorizontalDivider()
         SwitchRow(
             title = "清屏时收起弹幕",
-            subtitle = "只在三秒自动隐藏打开时生效",
+            subtitle = "三秒自动隐藏或连续清屏打开时生效",
             checked = settings.douyinCollapseDanmakuEnabled,
-            enabled = settings.douyinIdleAutoHideEnabled,
+            enabled = settings.douyinIdleAutoHideEnabled || settings.douyinPinchClearEnabled,
             onCheckedChange = { onUpdate(settings.copy(douyinCollapseDanmakuEnabled = it)) },
         )
         HorizontalDivider()
@@ -308,7 +318,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
             onCheckedChange = { onUpdate(settings.copy(douyinHideStatusBarEnabled = it)) },
         )
     }
-    Hint("改完后重启抖音。三秒无触摸会收起视频以外的界面，再触摸恢复。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
+    Hint("改完后重启抖音。三秒无触摸会收起视频以外的界面，再触摸恢复。连续清屏保持期间顶部标签和底栏也收起，双指内捏恢复；离开视频流约 1 秒后界面自动回来。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
 }
 
 @Composable
