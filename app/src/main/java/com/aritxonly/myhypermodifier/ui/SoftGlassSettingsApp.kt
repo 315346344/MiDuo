@@ -1,5 +1,7 @@
 package com.aritxonly.myhypermodifier.ui
 
+import android.content.Intent
+import android.content.pm.PackageManager
 import com.aritxonly.myhypermodifier.ModuleScopePackage
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -24,6 +26,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.Slider
@@ -46,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aritxonly.myhypermodifier.GestureHandlePresets
+import com.aritxonly.myhypermodifier.GestureHandleRules
 import com.aritxonly.myhypermodifier.GestureHandleTouchArea
 import com.aritxonly.myhypermodifier.ModifierSettings
 import com.aritxonly.myhypermodifier.ModifierSettingsStore
@@ -56,7 +60,13 @@ private enum class Page(val title: String) {
     HOME("柔光底栏"),
     DOUYIN("抖音"),
     GESTURE("手势提示线"),
+    GESTURE_APPS("按应用分配"),
 }
+
+private data class LaunchableApp(
+    val packageName: String,
+    val label: String,
+)
 
 @Composable
 fun SoftGlassSettingsApp() {
@@ -93,7 +103,15 @@ private fun SoftGlassSettingsContent(
         ModifierSettingsStore.save(context, next)
     }
 
-    BackHandler(enabled = page != Page.HOME) { pageName = Page.HOME.name }
+    fun navigateBack() {
+        pageName = when (page) {
+            Page.GESTURE_APPS -> Page.GESTURE.name
+            Page.HOME -> Page.HOME.name
+            else -> Page.HOME.name
+        }
+    }
+
+    BackHandler(enabled = page != Page.HOME) { navigateBack() }
 
     // When embedded in FoldSettingsApp, the outer shell already owns verticalScroll.
     // Nesting another verticalScroll here gets infinite max height and crashes on launch.
@@ -112,7 +130,7 @@ private fun SoftGlassSettingsContent(
                     fontSize = 14.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { pageName = Page.HOME.name }
+                        .clickable { navigateBack() }
                         .padding(vertical = 4.dp, horizontal = 2.dp),
                 )
             }
@@ -126,7 +144,12 @@ private fun SoftGlassSettingsContent(
                     onUpdate = { update(it) },
                 )
                 Page.DOUYIN -> DouyinPage(settings) { update(it) }
-                Page.GESTURE -> GestureHandlePage(settings) { update(it) }
+                Page.GESTURE -> GestureHandlePage(
+                    settings = settings,
+                    onUpdate = { update(it) },
+                    onOpenApps = { pageName = Page.GESTURE_APPS.name },
+                )
+                Page.GESTURE_APPS -> GestureHandleAppsPage(settings) { update(it) }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -146,7 +169,7 @@ private fun SoftGlassSettingsContent(
             ) {
                 Header(
                     title = page.title,
-                    onBack = if (page == Page.HOME) null else ({ pageName = Page.HOME.name }),
+                    onBack = if (page == Page.HOME) null else ({ navigateBack() }),
                 )
                 body()
             }
@@ -336,7 +359,11 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
 }
 
 @Composable
-private fun GestureHandlePage(settings: ModifierSettings, onUpdate: (ModifierSettings) -> Unit) {
+private fun GestureHandlePage(
+    settings: ModifierSettings,
+    onUpdate: (ModifierSettings) -> Unit,
+    onOpenApps: () -> Unit,
+) {
     Card {
         SwitchRow(
             title = "接管手势提示线",
@@ -376,6 +403,22 @@ private fun GestureHandlePage(settings: ModifierSettings, onUpdate: (ModifierSet
             enabled = settings.gestureHandleEnabled,
         ) { onUpdate(settings.copy(gestureHandlePreset = GestureHandlePresets.IMMERSIVE)) }
     }
+
+    SectionLabel("按应用单独分配")
+    Card {
+        NavigationRow(
+            title = "选择本机应用",
+            subtitle = if (settings.gestureHandleAppModes.isEmpty()) {
+                "未单独分配，全部跟随上方预设"
+            } else {
+                "已单独分配 ${settings.gestureHandleAppModes.size} 个应用"
+            },
+            active = settings.gestureHandleEnabled && settings.gestureHandleAppModes.isNotEmpty(),
+            inScope = true,
+            onClick = onOpenApps,
+        )
+    }
+    Hint("单独分配优先于上方预设。改完后一般无需重启，切到目标应用即可生效；若无变化可重启一次 SystemUI。")
 
     SectionLabel("交互")
     Card {
@@ -454,6 +497,194 @@ private fun GestureHandlePage(settings: ModifierSettings, onUpdate: (ModifierSet
             )
         }
     }
+}
+
+@Composable
+private fun GestureHandleAppsPage(
+    settings: ModifierSettings,
+    onUpdate: (ModifierSettings) -> Unit,
+) {
+    val context = LocalContext.current
+    val apps = remember(context) { loadLaunchableApps(context) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val overrides = settings.gestureHandleAppModes
+    val labels = remember(apps) { apps.associate { it.packageName to it.label } }
+    val filtered = remember(apps, query) {
+        val needle = query.trim()
+        if (needle.isEmpty()) apps
+        else apps.filter {
+            it.label.contains(needle, ignoreCase = true) ||
+                it.packageName.contains(needle, ignoreCase = true)
+        }
+    }
+
+    fun setMode(packageName: String, mode: String?) {
+        val next = settings.gestureHandleAppModes.toMutableMap()
+        if (mode == null) next.remove(packageName) else next[packageName] = mode
+        onUpdate(settings.copy(gestureHandleAppModes = next))
+    }
+
+    Hint("点选「显示 / 隐藏 / 沉浸」为该应用单独指定手势条；点「默认」则改回跟随全局预设。")
+
+    OutlinedTextField(
+        value = query,
+        onValueChange = { query = it },
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = true,
+        enabled = settings.gestureHandleEnabled,
+        label = { Text("搜索应用名或包名") },
+        placeholder = { Text("例如 微信 / com.tencent.mm") },
+    )
+
+    if (overrides.isNotEmpty()) {
+        SectionLabel("已单独分配（${overrides.size}）")
+        Card {
+            val rows = overrides.entries.sortedBy { labels[it.key] ?: it.key }
+            rows.forEachIndexed { index, (pkg, mode) ->
+                if (index > 0) HorizontalDivider()
+                GestureAppModeRow(
+                    title = labels[pkg] ?: pkg,
+                    subtitle = pkg,
+                    selectedMode = mode,
+                    enabled = settings.gestureHandleEnabled,
+                    onSelect = { setMode(pkg, it) },
+                )
+            }
+        }
+    }
+
+    SectionLabel("本机应用")
+    Card {
+        if (filtered.isEmpty()) {
+            Text(
+                text = if (apps.isEmpty()) "未读到可启动应用列表" else "没有匹配的应用",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+        } else {
+            filtered.forEachIndexed { index, app ->
+                if (index > 0) HorizontalDivider()
+                GestureAppModeRow(
+                    title = app.label,
+                    subtitle = app.packageName,
+                    selectedMode = overrides[app.packageName],
+                    enabled = settings.gestureHandleEnabled,
+                    onSelect = { setMode(app.packageName, it) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GestureAppModeRow(
+    title: String,
+    subtitle: String,
+    selectedMode: String?,
+    enabled: Boolean,
+    onSelect: (String?) -> Unit,
+) {
+    Column(Modifier.padding(vertical = 10.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            GestureModeChip(
+                label = "默认",
+                selected = selectedMode == null,
+                enabled = enabled,
+                onClick = { onSelect(null) },
+                modifier = Modifier.weight(1f),
+            )
+            GestureModeChip(
+                label = "显示",
+                selected = selectedMode == GestureHandleRules.SHOW,
+                enabled = enabled,
+                onClick = { onSelect(GestureHandleRules.SHOW) },
+                modifier = Modifier.weight(1f),
+            )
+            GestureModeChip(
+                label = "隐藏",
+                selected = selectedMode == GestureHandleRules.HIDE,
+                enabled = enabled,
+                onClick = { onSelect(GestureHandleRules.HIDE) },
+                modifier = Modifier.weight(1f),
+            )
+            GestureModeChip(
+                label = "沉浸",
+                selected = selectedMode == GestureHandleRules.IMMERSIVE,
+                enabled = enabled,
+                onClick = { onSelect(GestureHandleRules.IMMERSIVE) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GestureModeChip(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        selected -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surfaceVariant
+    }
+    val fg = when {
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        selected -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = fg,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+        )
+    }
+}
+
+private fun loadLaunchableApps(context: android.content.Context): List<LaunchableApp> {
+    val pm = context.packageManager
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    val flags = PackageManager.ResolveInfoFlags.of(0L)
+    return pm.queryIntentActivities(intent, flags)
+        .mapNotNull { info ->
+            val activity = info.activityInfo ?: return@mapNotNull null
+            val packageName = activity.packageName ?: return@mapNotNull null
+            val label = runCatching { activity.loadLabel(pm).toString() }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: packageName
+            LaunchableApp(packageName, label)
+        }
+        .distinctBy { it.packageName }
+        .sortedBy { it.label.lowercase() }
 }
 
 @Composable
