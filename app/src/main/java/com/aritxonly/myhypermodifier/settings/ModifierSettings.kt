@@ -8,19 +8,12 @@ import io.github.libxposed.service.XposedService
 /**
  * Companion-app settings for the standalone soft-glass navigation module.
  *
- * <p>Only the keys that the four ported adapters and the gesture handle actually read are kept.
- * Key names are identical to upstream HyperModifier so an existing configuration can be migrated
- * by copying the values into this module's `modifier_settings` preferences.
+ * <p>Only the keys that Douyin adapters actually read are kept. Key names stay identical to
+ * upstream HyperModifier so an existing configuration can be migrated by copying values into
+ * this module's `modifier_settings` preferences.
  */
 data class ModifierSettings(
     val moduleHooksEnabled: Boolean = true,
-    // Gesture handle
-    val gestureHandleEnabled: Boolean = false,
-    val gestureHandlePreset: String = GestureHandlePresets.HIDE,
-    val gestureHandleAppModes: Map<String, String> = emptyMap(),
-    val gestureHandleTouchReveal: Boolean = false,
-    val gestureHandleSwipeMotion: Boolean = false,
-    val gestureHandleTouchAreaDp: Float = GestureHandleTouchArea.DEFAULT_DP,
     // Shared glass geometry
     val hyperGlassifyHiddenNavigationLift: Float =
         ModuleDefaultValues.HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
@@ -44,15 +37,8 @@ object ModifierSettingsStore {
     const val PREFS = "modifier_settings"
 
     private const val KEY_MODULE_HOOKS_ENABLED = "module_hooks_enabled"
-    private const val KEY_GESTURE_HANDLE_ENABLED = "gesture_handle_enabled"
-    private const val KEY_GESTURE_HANDLE_PRESET = "gesture_handle_preset"
-    private const val KEY_GESTURE_HANDLE_MODULE_PRESET = "gesture_handle_module_preset"
-    private const val KEY_GESTURE_HANDLE_APP_MODES = "gesture_handle_app_modes"
-    private const val KEY_GESTURE_HANDLE_TOUCH_REVEAL = "gesture_handle_touch_reveal"
-    private const val KEY_GESTURE_HANDLE_SWIPE_MOTION = "gesture_handle_swipe_motion"
-    private const val KEY_GESTURE_HANDLE_TOUCH_AREA_DP = "gesture_handle_touch_area_dp"
-    private const val KEY_GESTURE_HANDLE_SCOPE_PACKAGES = "gesture_handle_scope_packages"
     private const val KEY_NAVIGATION_LIFT = "hyper_glassify_hidden_navigation_lift"
+    private const val KEY_LSPOSED_SCOPE = "lsposed_scope_packages"
 
     private const val KEY_DOUYIN_ENABLED = "douyin_floating_navigation_enabled"
     private const val KEY_DOUYIN_IDLE_HIDE = "douyin_idle_auto_hide_enabled"
@@ -73,19 +59,6 @@ object ModifierSettingsStore {
         LegacyPrefsCleanup.scrub(preferences)
         return ModifierSettings(
             moduleHooksEnabled = preferences.getBoolean(KEY_MODULE_HOOKS_ENABLED, true),
-            gestureHandleEnabled = preferences.getBoolean(KEY_GESTURE_HANDLE_ENABLED, false),
-            gestureHandlePreset = GestureHandlePresets.fromStored(
-                preferences.getString(KEY_GESTURE_HANDLE_PRESET, null),
-                preferences.getBoolean(KEY_GESTURE_HANDLE_MODULE_PRESET, false),
-            ),
-            gestureHandleAppModes = GestureHandleRules.decode(
-                preferences.getString(KEY_GESTURE_HANDLE_APP_MODES, ""),
-            ),
-            gestureHandleTouchReveal = preferences.getBoolean(KEY_GESTURE_HANDLE_TOUCH_REVEAL, false),
-            gestureHandleSwipeMotion = preferences.getBoolean(KEY_GESTURE_HANDLE_SWIPE_MOTION, false),
-            gestureHandleTouchAreaDp = GestureHandleTouchArea.normalize(
-                preferences.getFloat(KEY_GESTURE_HANDLE_TOUCH_AREA_DP, GestureHandleTouchArea.DEFAULT_DP),
-            ),
             hyperGlassifyHiddenNavigationLift = preferences.getFloat(
                 KEY_NAVIGATION_LIFT,
                 ModuleDefaultValues.HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
@@ -117,16 +90,6 @@ object ModifierSettingsStore {
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val editor = preferences.edit()
             .putBoolean(KEY_MODULE_HOOKS_ENABLED, value.moduleHooksEnabled)
-            .putBoolean(KEY_GESTURE_HANDLE_ENABLED, value.gestureHandleEnabled)
-            .putString(KEY_GESTURE_HANDLE_PRESET, value.gestureHandlePreset)
-            .putBoolean(KEY_GESTURE_HANDLE_MODULE_PRESET,
-                value.gestureHandlePreset == GestureHandlePresets.MODULE)
-            .putString(KEY_GESTURE_HANDLE_APP_MODES,
-                GestureHandleRules.encode(value.gestureHandleAppModes))
-            .putBoolean(KEY_GESTURE_HANDLE_TOUCH_REVEAL, value.gestureHandleTouchReveal)
-            .putBoolean(KEY_GESTURE_HANDLE_SWIPE_MOTION, value.gestureHandleSwipeMotion)
-            .putFloat(KEY_GESTURE_HANDLE_TOUCH_AREA_DP,
-                GestureHandleTouchArea.normalize(value.gestureHandleTouchAreaDp))
             .putFloat(KEY_NAVIGATION_LIFT, value.hyperGlassifyHiddenNavigationLift)
             .putBoolean(KEY_DOUYIN_ENABLED, value.douyinFloatingNavigationEnabled)
             .putBoolean(KEY_DOUYIN_IDLE_HIDE, value.douyinIdleAutoHideEnabled)
@@ -177,9 +140,11 @@ object ModifierSettingsStore {
         syncRemotePreferences(context)
     }
 
-    /** LSPosed 里勾选的作用域；未连接时为空集。 */
+    /** LSPosed 里勾选的作用域快照；未连接时为空集。 */
     @JvmStatic
-    fun scopePackages(context: Context): Set<String> = gestureHandleScopePackages(context)
+    fun scopePackages(context: Context): Set<String> =
+        preferences(context).getString(KEY_LSPOSED_SCOPE, "").orEmpty()
+            .lineSequence().filter { it.isNotBlank() }.toSet()
 
     /** 把本地偏好整体推一次远端，供刚绑定服务时补同步。 */
     @JvmStatic
@@ -199,11 +164,6 @@ object ModifierSettingsStore {
         remoteService = null
     }
 
-    fun gestureHandleScopePackages(context: Context): Set<String> =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_GESTURE_HANDLE_SCOPE_PACKAGES, "").orEmpty()
-            .lineSequence().filter { it.isNotBlank() }.toSet()
-
     private fun syncRemotePreferences(context: Context) {
         val applicationContext = context.applicationContext
         syncQueue.submit { syncRemotePreferencesNow(applicationContext) }
@@ -213,9 +173,8 @@ object ModifierSettingsStore {
         val service = remoteService ?: return true
         return try {
             val source = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            // Keep the real framework scope available to the gesture-handle preset rules.
             source.edit()
-                .putString(KEY_GESTURE_HANDLE_SCOPE_PACKAGES, service.scope.joinToString("\n"))
+                .putString(KEY_LSPOSED_SCOPE, service.scope.joinToString("\n"))
                 .apply()
             val snapshot = source.all
             val remote = service.getRemotePreferences(PREFS)

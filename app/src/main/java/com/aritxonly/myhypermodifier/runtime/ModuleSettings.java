@@ -7,7 +7,6 @@ import android.os.SystemClock;
 import android.util.Log;
 
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -21,9 +20,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * Process-local snapshot of the companion app's settings.
  *
  * <p>Trimmed port of the upstream HyperModifier runtime settings: only the keys required by the
- * soft-glass bottom bar (Douyin) and the gesture handle are
- * loaded. The loading, retry and change-notification mechanics are kept identical to upstream so
- * the adapters can keep using the same call contract.
+ * soft-glass bottom bar (Douyin) are loaded. The loading, retry and change-notification mechanics
+ * are kept identical to upstream so the adapters can keep using the same call contract.
  */
 final class ModuleSettings {
     private static final String TAG = "SoftGlassNav";
@@ -55,15 +53,6 @@ final class ModuleSettings {
     /** Extra bottom inset (dp) applied when the native navigation bar is hidden. */
     static volatile float hyperGlassifyHiddenNavigationLift =
             ModuleDefaultValues.HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT;
-
-    // ---- Gesture handle ----------------------------------------------------
-    static volatile boolean gestureHandleEnabled = false;
-    static volatile Map<String, String> gestureHandleAppModes = Collections.emptyMap();
-    static volatile String gestureHandlePreset = GestureHandlePresets.STOCK;
-    static volatile boolean gestureHandleTouchReveal = false;
-    static volatile boolean gestureHandleSwipeMotion = false;
-    static volatile float gestureHandleTouchAreaDp = GestureHandleTouchArea.DEFAULT_DP;
-    static volatile Set<String> gestureHandleScopePackages = Collections.emptySet();
 
     // ---- Douyin -----------------------------------------------------------
     static volatile boolean douyinFloatingNavigationEnabled = true;
@@ -279,26 +268,6 @@ final class ModuleSettings {
             lastLoadStatus = "remote-preferences";
             Bundle values = preferencesToBundle(preferences);
             moduleHooksEnabled = values.getBoolean("module_hooks_enabled", true);
-            gestureHandleEnabled = values.getBoolean("gesture_handle_enabled", false);
-            gestureHandlePreset = GestureHandlePresets.fromStored(
-                    values.getString("gesture_handle_preset"),
-                    values.getBoolean("gesture_handle_module_preset", false));
-            boolean newModuleDefaults = GestureHandlePresets.MODULE.equals(gestureHandlePreset)
-                    && !values.containsKey("gesture_handle_app_modes");
-            gestureHandleAppModes = GestureHandleRules.decode(
-                    values.getString("gesture_handle_app_modes", ""));
-            gestureHandleTouchReveal = values.getBoolean(
-                    "gesture_handle_touch_reveal", newModuleDefaults);
-            gestureHandleSwipeMotion = values.getBoolean(
-                    "gesture_handle_swipe_motion", newModuleDefaults);
-            gestureHandleTouchAreaDp = GestureHandleTouchArea.normalize(values.getFloat(
-                    "gesture_handle_touch_area_dp", GestureHandleTouchArea.DEFAULT_DP));
-            Set<String> scope = new HashSet<>();
-            for (String name : values.getString("gesture_handle_scope_packages", "").split("\n")) {
-                if (!name.isEmpty()) scope.add(name);
-            }
-            gestureHandleScopePackages = Collections.unmodifiableSet(scope);
-
             navigationGlassParameters = values.getString("navigation_glass_parameters", "");
             hyperGlassifyHiddenNavigationLift = Math.max(0f, Math.min(48f, values.getFloat(
                     "hyper_glassify_hidden_navigation_lift",

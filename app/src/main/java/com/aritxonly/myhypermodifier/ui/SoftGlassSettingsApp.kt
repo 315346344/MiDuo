@@ -1,7 +1,5 @@
 package com.aritxonly.myhypermodifier.ui
 
-import android.content.Intent
-import android.content.pm.PackageManager
 import com.aritxonly.myhypermodifier.ModuleScopePackage
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -26,10 +24,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -48,25 +44,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aritxonly.myhypermodifier.GestureHandlePresets
-import com.aritxonly.myhypermodifier.GestureHandleRules
-import com.aritxonly.myhypermodifier.GestureHandleTouchArea
 import com.aritxonly.myhypermodifier.ModifierSettings
 import com.aritxonly.myhypermodifier.ModifierSettingsStore
 import com.aritxonly.myhypermodifier.ModuleFrameworkState
-import kotlin.math.roundToInt
 
 private enum class Page(val title: String) {
     HOME("柔光底栏"),
     DOUYIN("抖音"),
-    GESTURE("手势提示线"),
-    GESTURE_APPS("按应用分配"),
 }
-
-private data class LaunchableApp(
-    val packageName: String,
-    val label: String,
-)
 
 @Composable
 fun SoftGlassSettingsApp() {
@@ -104,11 +89,7 @@ private fun SoftGlassSettingsContent(
     }
 
     fun navigateBack() {
-        pageName = when (page) {
-            Page.GESTURE_APPS -> Page.GESTURE.name
-            Page.HOME -> Page.HOME.name
-            else -> Page.HOME.name
-        }
+        pageName = Page.HOME.name
     }
 
     BackHandler(enabled = page != Page.HOME) { navigateBack() }
@@ -144,12 +125,6 @@ private fun SoftGlassSettingsContent(
                     onUpdate = { update(it) },
                 )
                 Page.DOUYIN -> DouyinPage(settings) { update(it) }
-                Page.GESTURE -> GestureHandlePage(
-                    settings = settings,
-                    onUpdate = { update(it) },
-                    onOpenApps = { pageName = Page.GESTURE_APPS.name },
-                )
-                Page.GESTURE_APPS -> GestureHandleAppsPage(settings) { update(it) }
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -272,31 +247,13 @@ private fun HomePage(
         )
     }
 
-    SectionLabel("系统")
-    Card {
-        NavigationRow(
-            title = "手势提示线",
-            subtitle = when {
-                "com.android.systemui" !in scope -> "未授权 SystemUI 作用域"
-                !settings.gestureHandleEnabled -> "已关闭"
-                settings.gestureHandlePreset == GestureHandlePresets.HIDE -> "全部隐藏"
-                settings.gestureHandlePreset == GestureHandlePresets.SHOW -> "全部显示"
-                settings.gestureHandlePreset == GestureHandlePresets.IMMERSIVE -> "全部沉浸"
-                else -> "已接管底部小横条"
-            },
-            active = settings.gestureHandleEnabled && "com.android.systemui" in scope,
-            inScope = "com.android.systemui" in scope,
-            onClick = { onNavigate(Page.GESTURE) },
-        )
-    }
-
     val leftoverScope = scope.filterNot(ModuleScopePackage::isRecommendedScope)
     val leftoverLabels = leftoverScope.map(ModuleScopePackage::labelFor)
     Card {
         Text(
             text = if (leftoverScope.isEmpty()) {
                 "修改设置后需要重启对应应用（或在 LSPosed 中重启作用域）才会重新注入。" +
-                    "半自动旋转在右侧「旋转」页。推荐作用域仅 SystemUI + 抖音。"
+                    "半自动旋转在右侧「旋转」页。推荐作用域：SystemUI（折叠旋转）+ 抖音。"
             } else {
                 "LSPosed 仍勾着已删除注入的应用（" +
                     leftoverLabels.take(6).joinToString("、") +
@@ -363,401 +320,6 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
         )
     }
     Hint("改完后重启抖音。两模式二选一：「三秒自动清屏」临时收起、触摸即恢复；「连续清屏」打开抖音自带的清屏连播，双指外滑进清屏后上下滑保持，双指内捏退出（按抖音 41.4.0 适配，其它版本找不到入口时改为模块收起顶栏/底栏/互动层）。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图，原生清屏连播时由抖音自己处理。")
-}
-
-@Composable
-private fun GestureHandlePage(
-    settings: ModifierSettings,
-    onUpdate: (ModifierSettings) -> Unit,
-    onOpenApps: () -> Unit,
-) {
-    Card {
-        SwitchRow(
-            title = "接管手势提示线",
-            subtitle = "控制底部小横条的显示、动画与触摸唤醒；首次打开默认全部隐藏",
-            checked = settings.gestureHandleEnabled,
-            onCheckedChange = { enabled ->
-                val promoteHide = enabled
-                    && settings.gestureHandleAppModes.isEmpty()
-                    && (settings.gestureHandlePreset == GestureHandlePresets.STOCK
-                        || settings.gestureHandlePreset == GestureHandlePresets.SHOW)
-                onUpdate(
-                    settings.copy(
-                        gestureHandleEnabled = enabled,
-                        gestureHandlePreset = if (promoteHide) {
-                            GestureHandlePresets.HIDE
-                        } else {
-                            settings.gestureHandlePreset
-                        },
-                    ),
-                )
-            },
-        )
-    }
-
-    SectionLabel("应用预设")
-    Card {
-        PresetRow(
-            label = "跟随模块推荐",
-            detail = "仅对已勾选作用域与系统应用隐藏，其余沉浸",
-            selected = settings.gestureHandlePreset == GestureHandlePresets.MODULE,
-            enabled = settings.gestureHandleEnabled,
-        ) { onUpdate(settings.copy(gestureHandlePreset = GestureHandlePresets.MODULE)) }
-        HorizontalDivider()
-        PresetRow(
-            label = "全部显示",
-            detail = "所有应用都显示系统手势条",
-            selected = settings.gestureHandlePreset == GestureHandlePresets.SHOW,
-            enabled = settings.gestureHandleEnabled,
-        ) { onUpdate(settings.copy(gestureHandlePreset = GestureHandlePresets.SHOW)) }
-        HorizontalDivider()
-        PresetRow(
-            label = "全部隐藏",
-            detail = "所有应用都不显示手势条",
-            selected = settings.gestureHandlePreset == GestureHandlePresets.HIDE,
-            enabled = settings.gestureHandleEnabled,
-        ) { onUpdate(settings.copy(gestureHandlePreset = GestureHandlePresets.HIDE)) }
-        HorizontalDivider()
-        PresetRow(
-            label = "全部沉浸",
-            detail = "切换应用/任务后显示 3 秒，随后淡出",
-            selected = settings.gestureHandlePreset == GestureHandlePresets.IMMERSIVE,
-            enabled = settings.gestureHandleEnabled,
-        ) { onUpdate(settings.copy(gestureHandlePreset = GestureHandlePresets.IMMERSIVE)) }
-    }
-
-    SectionLabel("按应用单独分配")
-    Card {
-        NavigationRow(
-            title = "选择本机应用",
-            subtitle = if (settings.gestureHandleAppModes.isEmpty()) {
-                "未单独分配，全部跟随上方预设"
-            } else {
-                "已单独分配 ${settings.gestureHandleAppModes.size} 个应用"
-            },
-            active = settings.gestureHandleEnabled && settings.gestureHandleAppModes.isNotEmpty(),
-            inScope = true,
-            onClick = onOpenApps,
-        )
-    }
-    Hint("单独分配优先于上方预设。需勾选 LSPosed → SystemUI；改完后切一下应用即可，无变化时强停系统界面或重启。折叠外屏也会生效。")
-
-    SectionLabel("交互")
-    Card {
-        SwitchRow(
-            title = "触摸时保持可见",
-            subtitle = "触摸底部手势区域时显示，松开 3 秒后淡出",
-            checked = settings.gestureHandleTouchReveal,
-            enabled = settings.gestureHandleEnabled,
-            onCheckedChange = { onUpdate(settings.copy(gestureHandleTouchReveal = it)) },
-        )
-        HorizontalDivider()
-        SwitchRow(
-            title = "滑动动效",
-            subtitle = "横条跟随四方向滑动并带阻尼回弹",
-            checked = settings.gestureHandleSwipeMotion,
-            enabled = settings.gestureHandleEnabled,
-            onCheckedChange = { onUpdate(settings.copy(gestureHandleSwipeMotion = it)) },
-        )
-    }
-
-    SectionLabel("底部触控带")
-    Card {
-        Column(Modifier.padding(vertical = 4.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("感应高度", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "${settings.gestureHandleTouchAreaDp.roundToInt()} dp",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            Slider(
-                value = settings.gestureHandleTouchAreaDp,
-                onValueChange = {
-                    onUpdate(settings.copy(gestureHandleTouchAreaDp = it))
-                },
-                valueRange = 0f..GestureHandleTouchArea.MAX_DP,
-                enabled = settings.gestureHandleEnabled,
-            )
-            Text(
-                text = "屏幕最底部用于唤醒横条的高度，0 dp 表示关闭触摸唤醒。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-
-    SectionLabel("布局")
-    Card {
-        Column(Modifier.padding(vertical = 4.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("隐藏系统导航栏时的悬浮底栏抬升", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "${settings.hyperGlassifyHiddenNavigationLift.roundToInt()} dp",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            Slider(
-                value = settings.hyperGlassifyHiddenNavigationLift,
-                onValueChange = {
-                    onUpdate(settings.copy(hyperGlassifyHiddenNavigationLift = it))
-                },
-                valueRange = 0f..48f,
-            )
-            Text(
-                text = "手势条处于沉浸态时，避免悬浮底栏与手势条重叠。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun GestureHandleAppsPage(
-    settings: ModifierSettings,
-    onUpdate: (ModifierSettings) -> Unit,
-) {
-    val context = LocalContext.current
-    val apps = remember(context) { loadLaunchableApps(context) }
-    var query by rememberSaveable { mutableStateOf("") }
-    val overrides = settings.gestureHandleAppModes
-    val labels = remember(apps) { apps.associate { it.packageName to it.label } }
-    val filtered = remember(apps, query) {
-        val needle = query.trim()
-        if (needle.isEmpty()) apps
-        else apps.filter {
-            it.label.contains(needle, ignoreCase = true) ||
-                it.packageName.contains(needle, ignoreCase = true)
-        }
-    }
-
-    fun setMode(packageName: String, mode: String?) {
-        val next = settings.gestureHandleAppModes.toMutableMap()
-        if (mode == null) next.remove(packageName) else next[packageName] = mode
-        onUpdate(settings.copy(gestureHandleAppModes = next))
-    }
-
-    Hint("点选「显示 / 隐藏 / 沉浸」为该应用单独指定手势条；点「默认」则改回跟随全局预设。")
-
-    OutlinedTextField(
-        value = query,
-        onValueChange = { query = it },
-        modifier = Modifier.fillMaxWidth(),
-        singleLine = true,
-        enabled = settings.gestureHandleEnabled,
-        label = { Text("搜索应用名或包名") },
-        placeholder = { Text("例如 微信 / com.tencent.mm") },
-    )
-
-    if (overrides.isNotEmpty()) {
-        SectionLabel("已单独分配（${overrides.size}）")
-        Card {
-            val rows = overrides.entries.sortedBy { labels[it.key] ?: it.key }
-            rows.forEachIndexed { index, (pkg, mode) ->
-                if (index > 0) HorizontalDivider()
-                GestureAppModeRow(
-                    title = labels[pkg] ?: pkg,
-                    subtitle = pkg,
-                    selectedMode = mode,
-                    enabled = settings.gestureHandleEnabled,
-                    onSelect = { setMode(pkg, it) },
-                )
-            }
-        }
-    }
-
-    SectionLabel("本机应用")
-    Card {
-        if (filtered.isEmpty()) {
-            Text(
-                text = if (apps.isEmpty()) "未读到可启动应用列表" else "没有匹配的应用",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 12.dp),
-            )
-        } else {
-            filtered.forEachIndexed { index, app ->
-                if (index > 0) HorizontalDivider()
-                GestureAppModeRow(
-                    title = app.label,
-                    subtitle = app.packageName,
-                    selectedMode = overrides[app.packageName],
-                    enabled = settings.gestureHandleEnabled,
-                    onSelect = { setMode(app.packageName, it) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GestureAppModeRow(
-    title: String,
-    subtitle: String,
-    selectedMode: String?,
-    enabled: Boolean,
-    onSelect: (String?) -> Unit,
-) {
-    Column(Modifier.padding(vertical = 10.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (enabled) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            GestureModeChip(
-                label = "默认",
-                selected = selectedMode == null,
-                enabled = enabled,
-                onClick = { onSelect(null) },
-                modifier = Modifier.weight(1f),
-            )
-            GestureModeChip(
-                label = "显示",
-                selected = selectedMode == GestureHandleRules.SHOW,
-                enabled = enabled,
-                onClick = { onSelect(GestureHandleRules.SHOW) },
-                modifier = Modifier.weight(1f),
-            )
-            GestureModeChip(
-                label = "隐藏",
-                selected = selectedMode == GestureHandleRules.HIDE,
-                enabled = enabled,
-                onClick = { onSelect(GestureHandleRules.HIDE) },
-                modifier = Modifier.weight(1f),
-            )
-            GestureModeChip(
-                label = "沉浸",
-                selected = selectedMode == GestureHandleRules.IMMERSIVE,
-                enabled = enabled,
-                onClick = { onSelect(GestureHandleRules.IMMERSIVE) },
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun GestureModeChip(
-    label: String,
-    selected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val bg = when {
-        !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        selected -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.surfaceVariant
-    }
-    val fg = when {
-        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-        selected -> MaterialTheme.colorScheme.onPrimary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = fg,
-            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-        )
-    }
-}
-
-private fun loadLaunchableApps(context: android.content.Context): List<LaunchableApp> {
-    val pm = context.packageManager
-    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    val flags = PackageManager.ResolveInfoFlags.of(0L)
-    return pm.queryIntentActivities(intent, flags)
-        .mapNotNull { info ->
-            val activity = info.activityInfo ?: return@mapNotNull null
-            val packageName = activity.packageName ?: return@mapNotNull null
-            val label = runCatching { activity.loadLabel(pm).toString() }.getOrNull()
-                ?.takeIf { it.isNotBlank() }
-                ?: packageName
-            LaunchableApp(packageName, label)
-        }
-        .distinctBy { it.packageName }
-        .sortedBy { it.label.lowercase() }
-}
-
-@Composable
-private fun PresetRow(
-    label: String,
-    detail: String,
-    selected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .width(20.dp)
-                .height(20.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(
-                    if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.surfaceVariant,
-                ),
-        ) {
-            if (selected) {
-                Text(
-                    text = "✓",
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    fontSize = 13.sp,
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
-        }
-    }
 }
 
 @Composable

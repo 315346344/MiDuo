@@ -46,13 +46,10 @@ public final class ModuleScopePackage {
     public static final String CAMERA = "com.android.camera";
     public static final String MI_WALLPAPER = "com.miui.miwallpaper";
 
-    /**
-     * Targets owned by this standalone module. The gesture-handle "module" preset hides the
-     * system pill only for these packages (plus system apps), so unrelated apps stay untouched.
-     */
+    /** Targets owned by this standalone module (fold SystemUI hooks + Douyin). */
     public static final Set<String> PACKAGES = Set.of(SYSTEM_UI, PLUGIN, DOUYIN);
 
-    /** Current recommended LSPosed scope — everything else is leftover. */
+    /** Current recommended LSPosed scope — SystemUI for fold/hinge, Douyin for feed chrome. */
     public static final Set<String> RECOMMENDED_SCOPE = Set.of(SYSTEM_UI, DOUYIN);
 
     /**

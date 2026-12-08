@@ -5,8 +5,8 @@ import android.content.SharedPreferences
 import android.util.Log
 
 /**
- * Drops leftover SoftGlass / multi-dock preference keys that older builds wrote for
- * Alipay / Taobao / WeChat / … so they stop syncing into LSPosed remote prefs.
+ * Drops leftover SoftGlass / multi-dock / gesture-handle preference keys that older builds wrote
+ * so they stop syncing into LSPosed remote prefs.
  */
 internal object LegacyPrefsCleanup {
     private const val TAG = "SoftGlassNav"
@@ -49,6 +49,15 @@ internal object LegacyPrefsCleanup {
         "wallpaper_hooks_enabled",
         "split_enabled",
         "light_fold_split_enabled",
+        // Removed gesture-handle feature (system can hide the pill natively).
+        "gesture_handle_enabled",
+        "gesture_handle_preset",
+        "gesture_handle_module_preset",
+        "gesture_handle_app_modes",
+        "gesture_handle_touch_reveal",
+        "gesture_handle_swipe_motion",
+        "gesture_handle_touch_area_dp",
+        "gesture_handle_scope_packages",
     )
 
     fun scrub(context: Context) {
@@ -62,24 +71,11 @@ internal object LegacyPrefsCleanup {
                 (key.endsWith("_floating_navigation_enabled") &&
                     key != "douyin_floating_navigation_enabled")
         }
-        val modesRaw = preferences.getString("gesture_handle_app_modes", "").orEmpty()
-        val modes = GestureHandleRules.decode(modesRaw).toMutableMap()
-        val removedModes = modes.keys.filter { packageName ->
-            !ModuleScopePackage.isRecommendedScope(packageName) &&
-                packageName !in ModuleScopePackage.PACKAGES
-        }
-        removedModes.forEach(modes::remove)
-        if (remove.isEmpty() && removedModes.isEmpty()) return
+        if (remove.isEmpty()) return
         val editor = preferences.edit()
         remove.forEach(editor::remove)
-        if (removedModes.isNotEmpty()) {
-            editor.putString("gesture_handle_app_modes", GestureHandleRules.encode(modes))
-        }
         if (editor.commit()) {
-            Log.i(
-                TAG,
-                "Scrubbed legacy prefs keys=${remove.size} gestureModes=${removedModes.size}",
-            )
+            Log.i(TAG, "Scrubbed legacy prefs keys=${remove.size}")
         }
     }
 }
