@@ -67,9 +67,9 @@ final class ModuleSettings {
 
     // ---- Douyin -----------------------------------------------------------
     static volatile boolean douyinFloatingNavigationEnabled = true;
-    /** After 3 s idle, enter sticky continuous clear. Mutually exclusive with pinch clear. */
+    /** After 3 s idle, temporary clear until the next touch. Mutually exclusive with pinch clear. */
     static volatile boolean douyinIdleAutoHideEnabled = true;
-    /** Pinch-out enters sticky continuous clear. Mutually exclusive with 3 s auto clear. */
+    /** Pinch-out sticky clear across videos until pinch-in. Mutually exclusive with 3 s clear. */
     static volatile boolean douyinPinchClearEnabled = false;
     static volatile boolean douyinCollapseDanmakuEnabled = false;
     static volatile boolean douyinVideoCropFillEnabled = false;

@@ -25,12 +25,10 @@ import kotlin.math.hypot
 /**
  * Douyin playback extras. The floating dock is not shown.
  *
- * Continuous clear (二选一):
- * - 三秒自动清屏: after 3 s without touch, enter the same sticky clear as pinch-out.
- * - 连续清屏: pinch-out enters sticky clear. Pinch-in exits either path.
- *
- * Sticky clear hides page interaction overlays (like / caption) while keeping top tabs, bottom
- * bar and progress. Douyin still receives every touch; we only observe.
+ * Two exclusive clear modes (二选一):
+ * - 三秒自动清屏: after 3 s without touch, temporarily clear chrome; any touch restores.
+ *   Not sticky — swiping to the next video also restores via the touch.
+ * - 连续清屏: pinch-out enters sticky clear across videos until pinch-in.
  *
  * Black-screen rules: a view that holds a player or picture is never hidden, pages of a pager are
  * never hidden, and only visibility is written. While a view is hidden, what Douyin asks for is
@@ -39,7 +37,8 @@ import kotlin.math.hypot
 internal object DouyinPlaybackChrome {
     private const val TAG = "MyHyperModifier"
     private const val VISIBILITY_MASK = 0x0000000C
-    private const val IDLE_ENTER_MS = 3_000L
+    private const val IDLE_HIDE_MS = 3_000L
+    private const val IDLE_WALK_MS = 350L
     private const val PINCH_WALK_MS = 200L
     /** A layout pass may add page chrome; walking before that frame draws avoids a flash. */
     private const val PINCH_LAYOUT_WALK_MS = 32L
@@ -53,9 +52,9 @@ internal object DouyinPlaybackChrome {
     @JvmField
     var holdHidden: Boolean = false
 
-    private enum class Mode { NONE, PINCH }
+    private enum class Mode { NONE, IDLE, PINCH }
 
-    /** Process-wide sticky clear; survives video changes and Activity re-creation. */
+    /** Process-wide sticky continuous clear; survives video changes and Activity re-creation. */
     private var pinchKept = false
     private val mainThread: Thread = Looper.getMainLooper().thread
     private var selfWrite = false
@@ -118,6 +117,8 @@ internal object DouyinPlaybackChrome {
         session.foreground = true
         session.lastTouchAtMs = SystemClock.uptimeMillis()
         session.statusApplied = null
+        // Temporary idle clear does not survive re-attach; sticky continuous clear does.
+        if (session.applied == Mode.IDLE) applyMode(activity, session, Mode.NONE)
         session.start()
     }
 
@@ -125,7 +126,7 @@ internal object DouyinPlaybackChrome {
         val session = sessionOf(activity) ?: return
         session.foreground = false
         activity.window?.decorView?.removeCallbacks(session)
-        // Sticky clear stays behind dialogs and panels.
+        if (session.applied == Mode.IDLE) applyMode(activity, session, Mode.NONE)
     }
 
     fun dispose(activity: Activity) {
@@ -139,7 +140,6 @@ internal object DouyinPlaybackChrome {
         val session = sessionOf(activity) ?: return
         session.lastTouchAtMs = SystemClock.uptimeMillis()
         when (session.trackPinch(event, activity.resources.displayMetrics.density)) {
-            // Manual path only; the 3 s path enters without a pinch-out.
             PINCH_OUT -> if (!pinchKept && pinchGestureArmed()) keepPinchClear(activity, session)
             PINCH_IN -> if (pinchKept) {
                 pinchKept = false
@@ -147,39 +147,27 @@ internal object DouyinPlaybackChrome {
                 session.start()
             }
         }
+        // Temporary 3 s clear: any touch restores. Continuous clear ignores ordinary touches.
+        if (session.applied == Mode.IDLE) applyMode(activity, session, Mode.NONE)
     }
 
     private fun keepPinchClear(activity: Activity, session: Session) {
-        val decor = activity.window?.decorView as? ViewGroup ?: return
-        val screenW = decor.width
-        val screenH = decor.height
-        if (screenW <= 0 || screenH <= 0) return
-        // Prefer a playing surface; fall back to any on-screen feed media (photo posts).
-        val playing = feedOf(feedMedia(decor, screenW, screenH, playersOnly = true), screenW, screenH) != null ||
-            feedOf(feedMedia(decor, screenW, screenH, playersOnly = false), screenW, screenH) != null
-        if (!playing) {
-            if (!reportedNoFeed) {
-                reportedNoFeed = true
-                Log.w(TAG, "Douyin continuous clear not kept: no feed video playing on screen")
-            }
-            return
-        }
+        // Always arm on a recognized pinch-out. Feed walk may miss a frame right as Douyin
+        // swaps pages for its own clear; waiting for media here used to drop the gesture.
         pinchKept = true
         Log.i(TAG, "Douyin continuous clear kept across videos")
+        if (session.applied == Mode.IDLE) applyMode(activity, session, Mode.NONE)
         session.start()
     }
 
     /** Floating-dock callback; the dock is not attached in this build. */
     fun onDockIdleHidden(activity: Activity, hidden: Boolean) {
-        // Old idle-hide chrome path is gone; sticky clear is driven from Session.run.
+        val session = sessionOf(activity) ?: return
+        if (pinchKept || session.applied == Mode.PINCH) return
+        applyMode(activity, session, if (hidden && idleClearArmed()) Mode.IDLE else Mode.NONE)
     }
 
-    /** Either exclusive path may keep sticky clear active. */
-    private fun stickyClearArmed(): Boolean =
-        ModuleSettings.moduleHooksEnabled &&
-            (ModuleSettings.douyinIdleAutoHideEnabled || ModuleSettings.douyinPinchClearEnabled)
-
-    private fun idleAutoEnterArmed(): Boolean =
+    private fun idleClearArmed(): Boolean =
         ModuleSettings.moduleHooksEnabled && ModuleSettings.douyinIdleAutoHideEnabled
 
     private fun pinchGestureArmed(): Boolean =
@@ -193,6 +181,7 @@ internal object DouyinPlaybackChrome {
         }
         when (mode) {
             Mode.NONE -> Unit
+            Mode.IDLE -> concealIdle(activity, session)
             Mode.PINCH -> concealFeed(activity, session, PINCH_WALK_MS)
         }
     }
@@ -288,14 +277,16 @@ internal object DouyinPlaybackChrome {
                 statusApplied = hideStatus
                 applyStatusBar(host, hideStatus)
             }
-            if (pinchKept && !stickyClearArmed()) pinchKept = false
-            if (!pinchKept &&
-                idleAutoEnterArmed() &&
-                SystemClock.uptimeMillis() - lastTouchAtMs >= IDLE_ENTER_MS
-            ) {
-                keepPinchClear(host, this)
+            if (pinchKept && !pinchGestureArmed()) pinchKept = false
+            val idle = !pinchKept &&
+                idleClearArmed() &&
+                SystemClock.uptimeMillis() - lastTouchAtMs >= IDLE_HIDE_MS
+            val mode = when {
+                pinchKept -> Mode.PINCH
+                idle -> Mode.IDLE
+                else -> Mode.NONE
             }
-            applyMode(host, this, if (pinchKept) Mode.PINCH else Mode.NONE)
+            applyMode(host, this, mode)
             host.window?.decorView?.postOnAnimation(this)
         }
     }
@@ -313,10 +304,32 @@ internal object DouyinPlaybackChrome {
         }
     }
 
+    /** Temporary 3 s clear: keep on-screen media, hide the rest; any touch restores. */
+    private fun concealIdle(activity: Activity, session: Session) {
+        val decor = activity.window?.decorView as? ViewGroup ?: return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastWalkAtMs < IDLE_WALK_MS) return
+        lastWalkAtMs = now
+        val screenW = decor.width
+        val screenH = decor.height
+        if (screenW <= 0 || screenH <= 0) return
+        val media = onScreenMedia(decor, screenW, screenH)
+        if (media.isEmpty()) {
+            releaseUnsafeConcealed()
+            return
+        }
+        protectedMedia = media
+        releaseUnsafeConcealed()
+        releaseDecorChrome(decor)
+        for (item in media) concealAround(item, decor) { protectsMedia(it) }
+        collapseDanmaku(decor)
+        reassert()
+        ensureWatcher(decor, session)
+    }
+
     /**
-     * Sticky clear: match native clear more closely. Only the per-page interaction overlay is
-     * hidden; top tabs, bottom bar and progress stay. Pages stay visible so the next video
-     * scrolls in already cleared.
+     * Sticky continuous clear: hide per-page interaction overlays across every pager page.
+     * Top tabs / bottom bar stay. Pages stay visible so the next video scrolls in cleared.
      */
     private fun concealFeed(activity: Activity, session: Session, minIntervalMs: Long) {
         val decor = activity.window?.decorView as? ViewGroup ?: return
@@ -373,18 +386,31 @@ internal object DouyinPlaybackChrome {
     }
 
     /**
-     * Hide the page interaction layer the way Douyin clear does. Prefer the known controls
-     * container; otherwise hide non-media siblings but keep seek / progress.
+     * Hide the page interaction layer. Prefer the known controls container, then also clear
+     * other non-media chrome so continuous clear stays visible after Douyin's own clear fades.
      */
     private fun concealPageOverlay(page: View, screenW: Int, screenH: Int) {
         if (page !is ViewGroup || page.visibility == View.GONE) return
         val controls = findControlsLayer(page)
-        if (controls != null) {
-            if (!protectsMedia(controls)) conceal(controls)
-            // Progress is often a sibling of the controls layer — leave it alone.
-            return
-        }
+        if (controls != null && !protectsMedia(controls)) conceal(controls)
         concealPageChrome(page, screenW, screenH)
+    }
+
+    /** Hide the siblings of [start] and of each ancestor below DecorView. */
+    private inline fun concealAround(start: View, decor: ViewGroup, keep: (View) -> Boolean) {
+        var node = start
+        while (true) {
+            val parent = node.parent as? ViewGroup ?: return
+            if (parent === decor) return
+            if (!isPager(parent)) {
+                for (index in 0 until parent.childCount) {
+                    val child = parent.getChildAt(index)
+                    if (child === node || child.visibility == View.GONE) continue
+                    if (keep(child)) release(child) else conceal(child)
+                }
+            }
+            node = parent
+        }
     }
 
     /** 40.7.0: PenetrateTouchRelativeLayout is the right-side / caption interaction overlay. */
@@ -687,6 +713,25 @@ internal object DouyinPlaybackChrome {
         if (layout != null) observer.removeOnGlobalLayoutListener(layout)
     }
 
+    /**
+     * Video and animated photos use a surface. A still photo is a large ImageView and often
+     * has no surface; keeping only the surface then hides the picture and leaves black.
+     */
+    private fun onScreenMedia(decor: View, screenW: Int, screenH: Int): List<View> {
+        val surfaces = ArrayList<View>(4)
+        val images = ArrayList<View>(4)
+        collectMedia(decor, screenW, screenH, surfaces, images, feed = false)
+        val shownSurfaces = onScreen(decor, surfaces, throughConceal = true)
+        val shownImages = onScreen(decor, images, throughConceal = false)
+        if (shownImages.isEmpty()) return closest(decor, shownSurfaces)?.let { listOf(it) }.orEmpty()
+        if (shownSurfaces.isEmpty()) return closest(decor, shownImages)?.let { listOf(it) }.orEmpty()
+        val photoOnTop = shownImages.any { image ->
+            shownSurfaces.all { surface -> isDrawnAbove(image, surface) }
+        }
+        val chosen = if (photoOnTop) shownImages else shownSurfaces
+        return closest(decor, chosen)?.let { listOf(it) }.orEmpty()
+    }
+
     private fun onScreen(decor: View, views: List<View>, throughConceal: Boolean): List<View> {
         if (views.isEmpty()) return emptyList()
         val origin = IntArray(2)
@@ -717,6 +762,21 @@ internal object DouyinPlaybackChrome {
             val parent = current.parent
             if (parent !is View) return parent != null
             current = parent
+        }
+    }
+
+    private fun closest(decor: View, views: List<View>): View? {
+        if (views.isEmpty()) return null
+        val origin = IntArray(2)
+        decor.getLocationOnScreen(origin)
+        val midX = origin[0] + decor.width / 2
+        val midY = origin[1] + decor.height / 2
+        val location = IntArray(2)
+        return views.minByOrNull { view ->
+            view.getLocationOnScreen(location)
+            val dx = location[0] + view.width / 2 - midX
+            val dy = location[1] + view.height / 2 - midY
+            dx * dx + dy * dy
         }
     }
 
@@ -765,6 +825,40 @@ internal object DouyinPlaybackChrome {
                 collectMedia(view.getChildAt(index), screenW, screenH, surfaces, images, feed)
             }
         }
+    }
+
+    /** True when [above] is painted after [below] under their nearest common parent. */
+    private fun isDrawnAbove(above: View, below: View): Boolean {
+        val aboveChain = ArrayList<View>(8)
+        val belowChain = ArrayList<View>(8)
+        var current: View? = above
+        while (current != null) {
+            aboveChain.add(current)
+            current = current.parent as? View
+        }
+        current = below
+        while (current != null) {
+            belowChain.add(current)
+            current = current.parent as? View
+        }
+        var shared: View? = null
+        var aboveChild: View? = null
+        var belowChild: View? = null
+        for (candidate in aboveChain) {
+            val index = belowChain.indexOf(candidate)
+            if (index < 0) continue
+            shared = candidate
+            val aboveIndex = aboveChain.indexOf(candidate)
+            aboveChild = if (aboveIndex > 0) aboveChain[aboveIndex - 1] else null
+            belowChild = if (index > 0) belowChain[index - 1] else null
+            break
+        }
+        val parent = shared as? ViewGroup ?: return false
+        if (aboveChild == null || belowChild == null) return aboveChild != null
+        val aboveElevation = aboveChild.elevation
+        val belowElevation = belowChild.elevation
+        if (aboveElevation != belowElevation) return aboveElevation > belowElevation
+        return parent.indexOfChild(aboveChild) > parent.indexOfChild(belowChild)
     }
 
     /** Ancestor-or-self of a protected picture or player. */

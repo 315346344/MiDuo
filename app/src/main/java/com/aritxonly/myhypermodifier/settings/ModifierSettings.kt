@@ -26,9 +26,9 @@ data class ModifierSettings(
         ModuleDefaultValues.HYPER_GLASSIFY_HIDDEN_NAVIGATION_LIFT,
     val douyinFloatingNavigationEnabled: Boolean =
         ModuleDefaultValues.DOUYIN_FLOATING_NAVIGATION_ENABLED,
-    /** After 3 s idle, enter sticky continuous clear. Mutually exclusive with pinch clear. */
+    /** After 3 s idle, temporary clear until the next touch. Mutually exclusive with pinch clear. */
     val douyinIdleAutoHideEnabled: Boolean = true,
-    /** Pinch-out enters sticky continuous clear. Mutually exclusive with 3 s auto clear. */
+    /** Pinch-out sticky clear across videos until pinch-in. Mutually exclusive with 3 s clear. */
     val douyinPinchClearEnabled: Boolean = false,
     val douyinCollapseDanmakuEnabled: Boolean = false,
     val douyinVideoCropFillEnabled: Boolean = false,
