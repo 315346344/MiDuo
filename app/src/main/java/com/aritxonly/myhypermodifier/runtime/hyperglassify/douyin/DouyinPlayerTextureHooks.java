@@ -20,13 +20,19 @@ import io.github.libxposed.api.XposedModule;
  * TextureView out as 9:16 with black bars on the parent; {@code setTransform} cannot remove
  * those — cover by scaling the TextureView against the window with {@code setScaleX/Y}.
  * Factory class is obfuscated per release ({@code X.11D1} / {@code X.0Esm} / {@code X.0GO1}).
+ *
+ * <p>Apply on layout / first settle, then only repair if Douyin resets scale. Avoid rewriting
+ * transform every decoder frame — that fights the player and causes flicker/jank.
  */
 final class DouyinPlayerTextureHooks {
     private static final String TAG = "MiDuo-Crop";
     private static final ThreadLocal<Integer> FEED = ThreadLocal.withInitial(() -> 0);
     private static boolean reported;
     private static final Set<TextureView> TEXTURES = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Set<TextureView> LISTENED = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Set<View> UNCLIPPED = Collections.newSetFromMap(new WeakHashMap<>());
     private static final WeakHashMap<SurfaceTexture, int[]> BUFFER_SIZES = new WeakHashMap<>();
+    private static final WeakHashMap<TextureView, CropState> STATE = new WeakHashMap<>();
     private static final ThreadLocal<Boolean> CROPPING = ThreadLocal.withInitial(() -> Boolean.FALSE);
     private static final AtomicLong LAST_DIAG_MS = new AtomicLong();
     private static final String[] FACTORIES = {
@@ -34,6 +40,21 @@ final class DouyinPlayerTextureHooks {
             "X.0Esm", // 41.4.0 (410401)
             "X.0GO1", // 40.7.0
     };
+
+    private static final class CropState {
+        int texW;
+        int texH;
+        int coverW;
+        int coverH;
+        float coverScale;
+        int bufW;
+        int bufH;
+        float sx = 1f;
+        float sy = 1f;
+        boolean unclipped;
+        boolean coverApplied;
+        boolean transformApplied;
+    }
 
     static void install(XposedModule module, ClassLoader loader) throws ReflectiveOperationException {
         module.hook(TextureView.class.getDeclaredMethod("updateLayer"))
@@ -44,7 +65,8 @@ final class DouyinPlayerTextureHooks {
                         NativeGpuBackdrop.onNativeTextureFrame(texture);
                         CROPPING.set(Boolean.TRUE);
                         try {
-                            applyCenterCrop(texture, "frame");
+                            // Repair only — full crop runs on layout / first settle.
+                            repairIfDrifted(texture);
                         } finally {
                             CROPPING.set(Boolean.FALSE);
                         }
@@ -70,7 +92,6 @@ final class DouyinPlayerTextureHooks {
                     trackPlayerTexture(chain.getThisObject(), videoView, "feed-init");
                     return result;
                 });
-        // KeepSurface tracking must install even when the obfuscated factory name moved.
         try {
             Class<?> keep = Class.forName(
                     "com.ss.android.ugc.playerkit.videoview.KeepSurfaceTextureView", false, loader);
@@ -153,68 +174,165 @@ final class DouyinPlayerTextureHooks {
     }
 
     private static void trackTexture(TextureView texture, String why) {
-        texture.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            public void onViewAttachedToWindow(View view) { TEXTURES.add((TextureView) view); }
-            public void onViewDetachedFromWindow(View view) { TEXTURES.remove((TextureView) view); }
-        });
-        texture.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+        TEXTURES.add(texture);
+        if (LISTENED.add(texture)) {
+            texture.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                public void onViewAttachedToWindow(View view) {
+                    TEXTURES.add((TextureView) view);
+                    scheduleCrop((TextureView) view, "attach");
+                }
+                public void onViewDetachedFromWindow(View view) {
+                    TEXTURES.remove((TextureView) view);
+                    STATE.remove((TextureView) view);
+                }
+            });
+            texture.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (r - l == or - ol && b - t == ob - ot) return;
+                scheduleCrop(texture, "layout");
+            });
+            diag("track " + why + " " + texture.getClass().getSimpleName()
+                    + " " + texture.getWidth() + "x" + texture.getHeight()
+                    + " tracked=" + TEXTURES.size());
+        }
+        scheduleCrop(texture, why);
+    }
+
+    private static void scheduleCrop(TextureView texture, String why) {
+        if (!TEXTURES.contains(texture) || Boolean.TRUE.equals(CROPPING.get())) return;
+        Runnable task = () -> {
             if (!TEXTURES.contains(texture) || Boolean.TRUE.equals(CROPPING.get())) return;
             CROPPING.set(Boolean.TRUE);
             try {
-                applyCenterCrop(texture, "layout");
+                applyCenterCrop(texture, why, /*force*/ true);
             } finally {
                 CROPPING.set(Boolean.FALSE);
             }
-        });
-        TEXTURES.add(texture);
-        diag("track " + why + " " + texture.getClass().getSimpleName()
-                + " " + texture.getWidth() + "x" + texture.getHeight()
-                + " tracked=" + TEXTURES.size());
+        };
+        if (texture.isAttachedToWindow()) texture.post(task);
+        else task.run();
     }
 
-    private static void applyCenterCrop(TextureView texture, String why) {
+    /** Cheap per-frame path: only rewrite if Douyin reset our scale/transform. */
+    private static void repairIfDrifted(TextureView texture) {
+        if (!ModuleSettings.douyinVideoCropFillEnabled) {
+            CropState state = STATE.get(texture);
+            if (state != null && (state.coverApplied || state.transformApplied)) {
+                resetCoverScale(texture);
+                STATE.remove(texture);
+            }
+            return;
+        }
+        CropState state = STATE.get(texture);
+        if (state == null) {
+            applyCenterCrop(texture, "frame-init", true);
+            return;
+        }
+        if (state.coverApplied && state.coverScale > 1.02f) {
+            if (Math.abs(texture.getScaleX() - state.coverScale) > 0.02f ||
+                    Math.abs(texture.getScaleY() - state.coverScale) > 0.02f) {
+                texture.setPivotX(state.texW / 2f);
+                texture.setPivotY(state.texH / 2f);
+                texture.setScaleX(state.coverScale);
+                texture.setScaleY(state.coverScale);
+            }
+            return;
+        }
+        if (state.transformApplied) {
+            Matrix current = new Matrix();
+            float[] values = new float[9];
+            texture.getTransform(current);
+            current.getValues(values);
+            if (Math.abs(values[Matrix.MSCALE_X] - state.sx) > 0.03f ||
+                    Math.abs(values[Matrix.MSCALE_Y] - state.sy) > 0.03f) {
+                current.setScale(state.sx, state.sy, state.texW / 2f, state.texH / 2f);
+                texture.setTransform(current);
+            }
+        }
+    }
+
+    private static void applyCenterCrop(TextureView texture, String why, boolean force) {
         if (!ModuleSettings.douyinVideoCropFillEnabled) {
             resetCoverScale(texture);
+            STATE.remove(texture);
             return;
         }
-        if (!looksLikeFeed(texture)) {
-            diagSkip(why, texture, "not-feed-sized", null, null, 0f);
-            return;
-        }
+        if (!looksLikeFeed(texture)) return;
         int texW = texture.getWidth();
         int texH = texture.getHeight();
         if (texW < 2 || texH < 2) return;
 
         int[] cover = coverSize(texture);
         float coverScale = 0f;
+        int coverW = 0;
+        int coverH = 0;
         if (cover != null) {
-            coverScale = Math.max(cover[0] / (float) texW, cover[1] / (float) texH);
-            if (coverScale > 1.02f) {
-                unclipParents(texture);
-                texture.setPivotX(texW / 2f);
-                texture.setPivotY(texH / 2f);
-                if (Math.abs(texture.getScaleX() - coverScale) > 0.01f) texture.setScaleX(coverScale);
-                if (Math.abs(texture.getScaleY() - coverScale) > 0.01f) texture.setScaleY(coverScale);
-                diagApply(why, texture, cover, coverScale, "scale");
-            }
+            coverW = cover[0];
+            coverH = cover[1];
+            coverScale = Math.max(coverW / (float) texW, coverH / (float) texH);
         }
 
+        CropState state = STATE.get(texture);
+        if (state == null) {
+            state = new CropState();
+            STATE.put(texture, state);
+        }
+        boolean sameGeometry = !force &&
+                state.texW == texW && state.texH == texH &&
+                state.coverW == coverW && state.coverH == coverH;
+        if (sameGeometry && state.coverApplied && coverScale > 1.02f) {
+            if (Math.abs(texture.getScaleX() - state.coverScale) > 0.02f) {
+                texture.setScaleX(state.coverScale);
+                texture.setScaleY(state.coverScale);
+            }
+            return;
+        }
+
+        state.texW = texW;
+        state.texH = texH;
+        state.coverW = coverW;
+        state.coverH = coverH;
+        state.coverScale = coverScale;
+
+        // Parent-level bars: scale the view once. Skip setTransform — rewriting it every frame
+        // fights Douyin's fit matrix and causes flicker.
+        if (coverScale > 1.02f) {
+            if (!state.unclipped) {
+                unclipParents(texture);
+                state.unclipped = true;
+            }
+            texture.setPivotX(texW / 2f);
+            texture.setPivotY(texH / 2f);
+            if (Math.abs(texture.getScaleX() - coverScale) > 0.01f) texture.setScaleX(coverScale);
+            if (Math.abs(texture.getScaleY() - coverScale) > 0.01f) texture.setScaleY(coverScale);
+            state.coverApplied = true;
+            state.transformApplied = false;
+            diagApply(why, texture, cover, coverScale, "scale-once");
+            return;
+        }
+
+        // In-view bars only when the TextureView already fills the window.
         int[] buffer = bufferSize(texture.getSurfaceTexture());
-        if (buffer == null) {
-            if (coverScale <= 1.02f) diagSkip(why, texture, "no-buffer", cover, null, coverScale);
+        if (buffer == null) return;
+        if (!force && state.bufW == buffer[0] && state.bufH == buffer[1] && state.transformApplied) {
             return;
         }
         float scale = Math.max(texW / (float) buffer[0], texH / (float) buffer[1]);
         float sx = buffer[0] * scale / texW;
         float sy = buffer[1] * scale / texH;
         if (Math.abs(sx - 1f) < 0.02f && Math.abs(sy - 1f) < 0.02f) {
-            if (coverScale <= 1.02f) diagSkip(why, texture, "already-filled", cover, buffer, coverScale);
+            state.transformApplied = false;
             return;
         }
         Matrix matrix = new Matrix();
         matrix.setScale(sx, sy, texW / 2f, texH / 2f);
         texture.setTransform(matrix);
-        diagApply(why, texture, cover, coverScale, "transform sx=" + sx + " sy=" + sy
+        state.bufW = buffer[0];
+        state.bufH = buffer[1];
+        state.sx = sx;
+        state.sy = sy;
+        state.transformApplied = true;
+        state.coverApplied = false;
+        diagApply(why, texture, cover, coverScale, "transform-once sx=" + sx + " sy=" + sy
                 + " buf=" + buffer[0] + "x" + buffer[1]);
     }
 
@@ -258,7 +376,7 @@ final class DouyinPlayerTextureHooks {
         Object parent = texture.getParent();
         View node = parent instanceof View ? (View) parent : null;
         for (int i = 0; node != null && i < 8; i++) {
-            if (node instanceof ViewGroup) {
+            if (node instanceof ViewGroup && UNCLIPPED.add(node)) {
                 ViewGroup group = (ViewGroup) node;
                 if (group.getClipChildren()) group.setClipChildren(false);
                 if (group.getClipToPadding()) group.setClipToPadding(false);
@@ -295,19 +413,6 @@ final class DouyinPlayerTextureHooks {
                 + " cover=" + (cover == null ? "-" : cover[0] + "x" + cover[1])
                 + " scaleX=" + texture.getScaleX() + " want=" + coverScale
                 + " " + detail
-                + " enabled=" + ModuleSettings.douyinVideoCropFillEnabled
-                + " tracked=" + TEXTURES.size());
-    }
-
-    private static void diagSkip(String why, TextureView texture, String reason, int[] cover,
-            int[] buffer, float coverScale) {
-        if (!diagAllowed()) return;
-        Log.w(TAG, "skip " + why + " reason=" + reason
-                + " tex=" + texture.getWidth() + "x" + texture.getHeight()
-                + " cover=" + (cover == null ? "-" : cover[0] + "x" + cover[1])
-                + " buf=" + (buffer == null ? "-" : buffer[0] + "x" + buffer[1])
-                + " coverScale=" + coverScale
-                + " scaleX=" + texture.getScaleX()
                 + " enabled=" + ModuleSettings.douyinVideoCropFillEnabled
                 + " tracked=" + TEXTURES.size());
     }
