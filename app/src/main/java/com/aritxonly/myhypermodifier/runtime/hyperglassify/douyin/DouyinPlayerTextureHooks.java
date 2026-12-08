@@ -1,13 +1,11 @@
 package com.aritxonly.myhypermodifier;
 
-import android.content.Context;
-import android.content.ContextWrapper;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
+import android.util.Log;
 import android.view.TextureView;
 import android.view.ViewGroup;
 import android.view.View;
-import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Set;
@@ -21,9 +19,11 @@ import io.github.libxposed.api.XposedModule;
  * ({@code X.0GO1} in 40.7.0, {@code X.0Esm} in 41.4.0); resolved by name list then shape.
  */
 final class DouyinPlayerTextureHooks {
+    private static final String TAG = "MyHyperModifier";
     private static final ThreadLocal<Integer> FEED = ThreadLocal.withInitial(() -> 0);
     private static boolean reported;
     private static final Set<TextureView> TEXTURES = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final WeakHashMap<SurfaceTexture, int[]> BUFFER_SIZES = new WeakHashMap<>();
     private static final ThreadLocal<Boolean> CROPPING = ThreadLocal.withInitial(() -> Boolean.FALSE);
     /** Obfuscated surface factory; first match with (ViewGroup,Z) + getView wins. */
     private static final String[] FACTORIES = {
@@ -33,7 +33,6 @@ final class DouyinPlayerTextureHooks {
 
     static void install(XposedModule module, ClassLoader loader) throws ReflectiveOperationException {
         // TextureView.mUpdateListener calls updateLayer() for every decoder frame.
-        // updateLayerAndInvalidate() covers opacity/visibility changes, not the steady video path.
         module.hook(TextureView.class.getDeclaredMethod("updateLayer"))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     Object result = chain.proceed();
@@ -49,9 +48,18 @@ final class DouyinPlayerTextureHooks {
                     }
                     return result;
                 });
+        // Public API: decoder announces buffer size here; more reliable than hidden fields.
+        module.hook(SurfaceTexture.class.getDeclaredMethod("setDefaultBufferSize", int.class, int.class))
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
+                    int width = (Integer) chain.getArg(0);
+                    int height = (Integer) chain.getArg(1);
+                    Object result = chain.proceed();
+                    if (width > 2 && height > 2)
+                        BUFFER_SIZES.put((SurfaceTexture) chain.getThisObject(), new int[] {width, height});
+                    return result;
+                });
         Class<?> feed = Class.forName("com.ss.android.ugc.aweme.feed.ui.FeedVideoPlayerView", false, loader);
-        Field parent = feed.getDeclaredField("a");
-        parent.setAccessible(true);
+        Method videoView = feed.getMethod("getVideoView");
         Method create = findFactory(loader);
         if (create == null) throw new NoSuchMethodException("Douyin feed texture factory");
         Method output = create.getDeclaringClass().getMethod("getView");
@@ -60,12 +68,10 @@ final class DouyinPlayerTextureHooks {
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     if (!DouyinTargetPolicy.enabled())
                         return chain.proceed();
-                    ViewGroup group = (ViewGroup) parent.get(chain.getThisObject());
-                    if (group == null || !homepage(group.getContext())) return chain.proceed();
-                    int depth = FEED.get();
-                    FEED.set(depth + 1);
-                    try { return chain.proceed(); }
-                    finally { if (depth == 0) FEED.remove(); else FEED.set(depth); }
+                    // Recycled players reuse a tagged surface and skip the factory; still track them.
+                    Object result = withFeedDepth(chain);
+                    trackPlayerTexture(chain.getThisObject(), videoView);
+                    return result;
                 });
         module.hook(create).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
             if (!DouyinTargetPolicy.enabled() || FEED.get() == 0)
@@ -74,20 +80,55 @@ final class DouyinPlayerTextureHooks {
             Object result = chain.proceed(new Object[] {chain.getArg(0), false});
             Object view = result == null ? null : output.invoke(result);
             if (view instanceof TextureView) {
-                TextureView texture = (TextureView) view;
-                texture.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-                    public void onViewAttachedToWindow(View view) { TEXTURES.add((TextureView) view); }
-                    public void onViewDetachedFromWindow(View view) { TEXTURES.remove((TextureView) view); }
-                });
-                if (texture.isAttachedToWindow()) TEXTURES.add(texture);
+                trackTexture((TextureView) view);
                 if (!reported) {
                     reported = true;
-                    android.util.Log.w("MyHyperModifier",
-                            "Douyin native feed texture selected (" + factoryName + ")");
+                    Log.w(TAG, "Douyin native feed texture selected (" + factoryName + ")");
                 }
             }
             return result;
         });
+        try {
+            Class<?> keep = Class.forName(
+                    "com.ss.android.ugc.playerkit.videoview.KeepSurfaceTextureView", false, loader);
+            for (java.lang.reflect.Constructor<?> constructor : keep.getDeclaredConstructors()) {
+                module.hook(constructor).setId("douyin-feed-texture-ctor-" + constructor.getParameterCount())
+                        .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
+                            Object result = chain.proceed();
+                            if (FEED.get() > 0 && result instanceof TextureView)
+                                trackTexture((TextureView) result);
+                            return result;
+                        });
+            }
+        } catch (ClassNotFoundException ignored) {
+        }
+    }
+
+    private static Object withFeedDepth(XposedInterface.Chain chain) throws Throwable {
+        int depth = FEED.get();
+        FEED.set(depth + 1);
+        try {
+            return chain.proceed();
+        } finally {
+            if (depth == 0) FEED.remove();
+            else FEED.set(depth);
+        }
+    }
+
+    private static void trackPlayerTexture(Object player, Method videoView) {
+        try {
+            Object view = videoView.invoke(player);
+            if (view instanceof TextureView) trackTexture((TextureView) view);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+        }
+    }
+
+    private static void trackTexture(TextureView texture) {
+        texture.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            public void onViewAttachedToWindow(View view) { TEXTURES.add((TextureView) view); }
+            public void onViewDetachedFromWindow(View view) { TEXTURES.remove((TextureView) view); }
+        });
+        TEXTURES.add(texture);
     }
 
     /**
@@ -114,29 +155,23 @@ final class DouyinPlayerTextureHooks {
         texture.setTransform(matrix);
     }
 
-    private static Field bufferWidth;
-    private static Field bufferHeight;
-    private static boolean bufferFieldsResolved;
-
     private static int[] bufferSize(SurfaceTexture surface) {
         if (surface == null) return null;
-        if (!bufferFieldsResolved) {
-            bufferFieldsResolved = true;
-            try {
-                bufferWidth = SurfaceTexture.class.getDeclaredField("mDefaultBufferWidth");
-                bufferHeight = SurfaceTexture.class.getDeclaredField("mDefaultBufferHeight");
-                bufferWidth.setAccessible(true);
-                bufferHeight.setAccessible(true);
-            } catch (ReflectiveOperationException ignored) {
-                bufferWidth = null;
-                bufferHeight = null;
-            }
-        }
-        if (bufferWidth == null || bufferHeight == null) return null;
+        int[] cached = BUFFER_SIZES.get(surface);
+        if (cached != null && cached[0] > 2 && cached[1] > 2) return cached;
+        // Fallback for surfaces sized before our setDefaultBufferSize hook ran.
         try {
-            int width = bufferWidth.getInt(surface);
-            int height = bufferHeight.getInt(surface);
-            if (width > 2 && height > 2) return new int[] {width, height};
+            java.lang.reflect.Field width = SurfaceTexture.class.getDeclaredField("mDefaultBufferWidth");
+            java.lang.reflect.Field height = SurfaceTexture.class.getDeclaredField("mDefaultBufferHeight");
+            width.setAccessible(true);
+            height.setAccessible(true);
+            int w = width.getInt(surface);
+            int h = height.getInt(surface);
+            if (w > 2 && h > 2) {
+                int[] size = new int[] {w, h};
+                BUFFER_SIZES.put(surface, size);
+                return size;
+            }
         } catch (ReflectiveOperationException | RuntimeException ignored) {
         }
         return null;
@@ -166,17 +201,5 @@ final class DouyinPlayerTextureHooks {
             if (create != null && hasView) return create;
         }
         return null;
-    }
-
-    private static boolean homepage(Context context) {
-        for (int i = 0; context != null && i < 12; i++) {
-            String name = context.getClass().getName();
-            if (name.equals("com.ss.android.ugc.aweme.main.MainActivity") || name.equals("com.ss.android.ugc.aweme.splash.SplashActivity")) return true;
-            if (!(context instanceof ContextWrapper)) return false;
-            Context next = ((ContextWrapper) context).getBaseContext();
-            if (next == context) return false;
-            context = next;
-        }
-        return false;
     }
 }
