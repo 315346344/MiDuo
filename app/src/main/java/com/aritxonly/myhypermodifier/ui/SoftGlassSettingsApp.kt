@@ -298,7 +298,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
         HorizontalDivider()
         SwitchRow(
             title = "连续清屏",
-            subtitle = "双指外滑进入后切换视频仍保持；双指内捏退出。与「三秒自动清屏」二选一",
+            subtitle = "双指外滑后跨视频保持（顶栏底栏与互动层一并收起）；双指内捏退出。与「三秒自动清屏」二选一",
             checked = settings.douyinPinchClearEnabled,
             onCheckedChange = { enabled ->
                 onUpdate(
@@ -332,7 +332,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
             onCheckedChange = { onUpdate(settings.copy(douyinHideStatusBarEnabled = it)) },
         )
     }
-    Hint("改完后重启抖音。两模式二选一：「三秒自动清屏」临时收起、触摸即恢复；「连续清屏」双指外滑进入并跨视频保持，双指内捏退出。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
+    Hint("改完后重启抖音。两模式二选一：「三秒自动清屏」临时收起、触摸即恢复；「连续清屏」双指外滑后顶栏/底栏/互动层跨视频保持隐藏，双指内捏退出。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
 }
 
 @Composable

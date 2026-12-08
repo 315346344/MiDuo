@@ -328,8 +328,8 @@ internal object DouyinPlaybackChrome {
     }
 
     /**
-     * Sticky continuous clear: hide per-page interaction overlays across every pager page.
-     * Top tabs / bottom bar stay. Pages stay visible so the next video scrolls in cleared.
+     * Sticky continuous clear: match Douyin native clear across videos — hide page overlays and
+     * also top tabs / bottom bar. Pager pages stay so the next video scrolls in already cleared.
      */
     private fun concealFeed(activity: Activity, session: Session, minIntervalMs: Long) {
         val decor = activity.window?.decorView as? ViewGroup ?: return
@@ -356,31 +356,23 @@ internal object DouyinPlaybackChrome {
         }
         feedLostAtMs = 0L
         releaseDecorChrome(decor)
-        // Older builds also hid tabs / bottom bar; put those back every pass.
-        releaseOutsidePager(pager)
         for (index in 0 until pager.childCount) {
             concealPageOverlay(pager.getChildAt(index), screenW, screenH)
+        }
+        // Native clear also drops 热点/推荐 and 首页/朋友. Keep them hidden across swipes.
+        concealAround(pager, decor) { child ->
+            protectsMedia(child) || holdsMedia(child, screenW, screenH)
         }
         collapseDanmaku(decor)
         reassert()
         ensureWatcher(decor, session)
     }
 
-    /** Put back anything we hid that is not under the feed pager (tabs, bottom bar, …). */
-    private fun releaseOutsidePager(pager: ViewGroup) {
-        if (concealed.isEmpty()) return
-        snapshotConcealed()
-        for (view in scratch) {
-            if (!isUnder(view, pager)) release(view)
-        }
-        scratch.clear()
-    }
-
-    private fun isUnder(view: View, ancestor: View): Boolean {
-        var current: View? = view
-        while (current != null) {
-            if (current === ancestor) return true
-            current = current.parent as? View
+    private fun holdsMedia(view: View, screenW: Int, screenH: Int): Boolean {
+        if (isFeedMedia(view, screenW, screenH)) return true
+        if (view !is ViewGroup) return false
+        for (index in 0 until view.childCount) {
+            if (holdsMedia(view.getChildAt(index), screenW, screenH)) return true
         }
         return false
     }
