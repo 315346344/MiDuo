@@ -356,16 +356,28 @@ internal object DouyinPlaybackChrome {
         }
         feedLostAtMs = 0L
         releaseDecorChrome(decor)
+        // Undo any prior blanket hide that swallowed seek / pause / speed on a new page.
+        releaseNativeClearChrome()
         for (index in 0 until pager.childCount) {
-            concealPageOverlay(pager.getChildAt(index), screenW, screenH)
+            concealPageOverlay(pager.getChildAt(index))
         }
         // Native clear also drops 热点/推荐 and 首页/朋友. Keep them hidden across swipes.
         concealAround(pager, decor) { child ->
-            protectsMedia(child) || holdsMedia(child, screenW, screenH)
+            protectsMedia(child) || holdsMedia(child, screenW, screenH) || keepsPinchChrome(child)
         }
         collapseDanmaku(decor)
         reassert()
         ensureWatcher(decor, session)
+    }
+
+    /** Put back Douyin clear chrome we may have hidden while a recycled page was still inflating. */
+    private fun releaseNativeClearChrome() {
+        if (concealed.isEmpty()) return
+        snapshotConcealed()
+        for (view in scratch) {
+            if (keepsPinchChrome(view)) release(view)
+        }
+        scratch.clear()
     }
 
     private fun holdsMedia(view: View, screenW: Int, screenH: Int): Boolean {
@@ -378,18 +390,15 @@ internal object DouyinPlaybackChrome {
     }
 
     /**
-     * Hide only the feed interaction overlay (like / comment / caption). Do not strip Douyin's
-     * own clear chrome (seek, pause, speed, close) that stays visible in native clear.
+     * Hide only known feed interaction overlays (like / comment / caption). Never blanket-hide
+     * the page tree: that is what ate native clear controls on the next video after a swipe.
      */
-    private fun concealPageOverlay(page: View, screenW: Int, screenH: Int) {
+    private fun concealPageOverlay(page: View) {
         if (page !is ViewGroup || page.visibility == View.GONE) return
-        val controls = findControlsLayer(page)
-        if (controls != null) {
-            if (!protectsMedia(controls) && !keepsPinchChrome(controls)) conceal(controls)
-            return
+        for (controls in findControlsLayers(page)) {
+            if (protectsMedia(controls) || keepsPinchChrome(controls)) continue
+            conceal(controls)
         }
-        // Structure drifted: hide non-media siblings, but keep player clear controls.
-        concealPageChrome(page, screenW, screenH)
     }
 
     /** Hide the siblings of [start] and of each ancestor below DecorView. */
@@ -409,72 +418,37 @@ internal object DouyinPlaybackChrome {
         }
     }
 
-    /** 40.7.0: PenetrateTouchRelativeLayout is the right-side / caption interaction overlay. */
-    private fun findControlsLayer(page: ViewGroup): View? {
+    /**
+     * Feed interaction roots only. PenetrateTouchRelativeLayout is the 40.7.0 like/caption layer;
+     * skip anything that hosts seek / pause so native clear chrome stays.
+     */
+    private fun findControlsLayers(page: ViewGroup): List<View> {
+        val found = ArrayList<View>(4)
         val stack = ArrayDeque<View>()
         stack.add(page)
         var visited = 0
         while (stack.isNotEmpty() && visited++ < 256) {
             val view = stack.removeLast()
-            if (view !== page && view.javaClass.simpleName == "PenetrateTouchRelativeLayout") {
-                return view
+            if (view !== page && isFeedInteractionLayer(view) && !keepsPinchChrome(view)) {
+                found.add(view)
+                continue
             }
             if (view is ViewGroup) {
                 for (index in 0 until view.childCount) stack.add(view.getChildAt(index))
             }
         }
-        return null
+        return found
     }
 
-    /** Inside one feed page keep the branches that hold a player or picture; hide the rest. */
-    private fun concealPageChrome(page: View, screenW: Int, screenH: Int) {
-        if (page !is ViewGroup || page.visibility == View.GONE) return
-        val holders = HashSet<View>()
-        collectHolders(page, page, screenW, screenH, holders)
-        // A page with nothing to show yet is left as Douyin drew it.
-        if (holders.isEmpty()) return
-        for (holder in holders) {
-            if (concealed.containsKey(holder)) release(holder)
-        }
-        hideAround(page, holders)
-    }
-
-    private fun collectHolders(
-        page: View,
-        view: View,
-        screenW: Int,
-        screenH: Int,
-        out: MutableSet<View>,
-    ) {
-        if (isFeedMedia(view, screenW, screenH)) {
-            var current: View? = view
-            while (current != null && out.add(current) && current !== page) {
-                current = current.parent as? View
-            }
-            return
-        }
-        if (view !is ViewGroup) return
-        for (index in 0 until view.childCount) {
-            collectHolders(page, view.getChildAt(index), screenW, screenH, out)
-        }
-    }
-
-    private fun hideAround(group: ViewGroup, holders: Set<View>) {
-        // Photo carousels and other inner pagers keep every page.
-        val pages = isPager(group)
-        for (index in 0 until group.childCount) {
-            val child = group.getChildAt(index)
-            if (child in holders) {
-                if (child is ViewGroup) hideAround(child, holders)
-                continue
-            }
-            if (pages || child.visibility == View.GONE) continue
-            // Native clear keeps the thin progress / seek track.
-            if (keepsPinchChrome(child)) continue
-            // An empty container may receive the player next; hidden, its first frame waits.
-            if (child is ViewGroup && child.childCount == 0) continue
-            conceal(child)
-        }
+    private fun isFeedInteractionLayer(view: View): Boolean {
+        val name = view.javaClass.simpleName
+        return name == "PenetrateTouchRelativeLayout" ||
+            name.contains("Interact", ignoreCase = true) ||
+            name.contains("Digg", ignoreCase = true) ||
+            name.contains("Share", ignoreCase = true) ||
+            name.contains("Comment", ignoreCase = true) ||
+            name.contains("Caption", ignoreCase = true) ||
+            name.contains("DescLayout", ignoreCase = true)
     }
 
     /**
