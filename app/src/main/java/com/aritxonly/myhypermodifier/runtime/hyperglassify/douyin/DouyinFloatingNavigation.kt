@@ -204,8 +204,11 @@ internal object DouyinFloatingNavigation {
     @JvmStatic fun onFeedPageCreated(page: View) {
         // One registration after attach; constructors can delegate to each other.
         if (!feedPages.add(page)) return
+        // 连续清屏方案 2: hide page chrome at create/attach, not after swipe settle.
+        DouyinPlaybackChrome.onFeedPageReady(page)
         page.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             private val register = Runnable {
+                DouyinPlaybackChrome.onFeedPageReady(page)
                 val root = page.rootView
                 activities.firstOrNull { it.activity.get()?.window?.decorView === root }?.let { state ->
                     if (page.javaClass.simpleName == "VideoViewHolderRootView") {

@@ -4,10 +4,14 @@
 
 Mi Duo 从 **0.1.0-miduo** 起作为独立产品线记录。以下 1.1.x 条目保留自 MIDUO 模板上游历史，便于对照玻璃底栏演进。
 
+## 0.1.27-miduo (28)
+
+- 连续清屏：回退 0.1.25 藏层逻辑，并按方案 2 在页面创建/附着/互动层 inflate 时提前藏，减少滑到下一条才扫树的延迟。
+- 方案 1 调研：可参考抖柚 `FeedKeepCleanModeHooker`，拦截 `PinchViewModel.dismissWindow` / 滑动退出事件以保持原生清屏；尚未接入。
+
 ## 0.1.26-miduo (27)
 
-- 连续清屏改思路：页滑到位后注入原生清屏，模块只保持连续状态并藏顶栏/底栏；旧藏层逻辑保留开关可回退。
-- 回档点：tag `rollback-continuous-clear-0.1.25` / Release `v0.1.25-miduo`（MiDuo-26.apk）。
+- 连续清屏曾试「页到位后注入原生清屏」（体验时机不稳，已弃用）。回档：`v0.1.25-miduo` / tag `rollback-continuous-clear-0.1.25`。
 
 ## 0.1.25-miduo (26)
 

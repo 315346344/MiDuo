@@ -12,8 +12,8 @@ android {
         applicationId = "com.insis.miduo.fold18"
         minSdk = 33
         targetSdk = 35
-        versionCode = 27
-        versionName = "0.1.26-miduo"
+        versionCode = 28
+        versionName = "0.1.27-miduo"
 
         // Public Releases feed for in-app update (https://github.com/315346344/MiDuo).
         buildConfigField("String", "GITHUB_OWNER", "\"315346344\"")

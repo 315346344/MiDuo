@@ -29,8 +29,8 @@ import kotlin.math.hypot
  * - 三秒自动清屏: after 3 s without touch, temporarily clear chrome; any touch restores.
  *   Not sticky — swiping to the next video also restores via the touch.
  * - 连续清屏: pinch-out enters sticky clear across videos until pinch-in.
- *   After each settled page, ask Douyin for native clear; the module only keeps the sticky flag
- *   and hides top/bottom chrome. Set [LEGACY_PAGE_OVERLAY_HIDE] to restore the old walk.
+ *   Page overlays are also pre-hidden when a feed page / interaction layer is created (方案 2).
+ *   Native sticky clear via PinchViewModel (方案 1) is researched, not wired yet.
  *
  * Black-screen rules: a view that holds a player or picture is never hidden, pages of a pager are
  * never hidden, and only visibility is written. While a view is hidden, what Douyin asks for is
@@ -46,19 +46,9 @@ internal object DouyinPlaybackChrome {
     private const val PINCH_LAYOUT_WALK_MS = 32L
     /** Without a feed video this long (profile, search, panels) the chrome comes back. */
     private const val PINCH_FEED_LOST_MS = 1_000L
-    /** Wait for the new page to sit still before injecting native clear. */
-    private const val NATIVE_CLEAR_SETTLE_MS = 90L
-    private const val NATIVE_CLEAR_COOLDOWN_MS = 700L
     private const val PINCH_NONE = 0
     private const val PINCH_OUT = 1
     private const val PINCH_IN = -1
-
-    /**
-     * Rollback switch for continuous clear page overlays.
-     * `false` (default): native clear per settled page + module top/bottom only.
-     * `true`: previous hide-walk of PenetrateTouch / interact layers (tag rollback-continuous-clear-0.1.25).
-     */
-    private const val LEGACY_PAGE_OVERLAY_HIDE = false
 
     /** True while chrome must stay invisible. View.setFlags checks this before the map. */
     @JvmField
@@ -70,13 +60,7 @@ internal object DouyinPlaybackChrome {
     private var pinchKept = false
     private val mainThread: Thread = Looper.getMainLooper().thread
     private var selfWrite = false
-    /** Synthetic pinch used to ask Douyin for native clear; ignored by [onTouch]. */
-    private var injectingNativeClear = false
-    private var nativeClearPage: WeakReference<View>? = null
-    private var nativeClearScheduledFor: WeakReference<View>? = null
-    private var lastNativeClearAtMs = 0L
-    private val nativeClearRunnable = Runnable { runNativeClearInject() }
-    private var nativeClearHost: WeakReference<Activity>? = null
+    private val earlyPages = java.util.Collections.newSetFromMap(WeakHashMap<View, Boolean>())
 
     /** [visibility] is what Douyin last asked for while the view was hidden. */
     private class Saved(var visibility: Int)
@@ -156,15 +140,12 @@ internal object DouyinPlaybackChrome {
     }
 
     fun onTouch(activity: Activity, event: MotionEvent) {
-        if (injectingNativeClear) return
         val session = sessionOf(activity) ?: return
         session.lastTouchAtMs = SystemClock.uptimeMillis()
         when (session.trackPinch(event, activity.resources.displayMetrics.density)) {
             PINCH_OUT -> if (!pinchKept && pinchGestureArmed()) keepPinchClear(activity, session)
             PINCH_IN -> if (pinchKept) {
                 pinchKept = false
-                clearNativeClearSchedule()
-                nativeClearPage = null
                 Log.i(TAG, "Douyin continuous clear released")
                 session.start()
             }
@@ -177,24 +158,72 @@ internal object DouyinPlaybackChrome {
         // Always arm on a recognized pinch-out. Feed walk may miss a frame right as Douyin
         // swaps pages for its own clear; waiting for media here used to drop the gesture.
         pinchKept = true
-        // User pinch already entered native clear on this page; only re-ask after a page change.
-        markUserClearedPage(activity)
         Log.i(TAG, "Douyin continuous clear kept across videos")
         if (session.applied == Mode.IDLE) applyMode(activity, session, Mode.NONE)
         session.start()
     }
 
-    private fun markUserClearedPage(activity: Activity) {
-        val decor = activity.window?.decorView as? ViewGroup ?: return
-        val screenW = decor.width
-        val screenH = decor.height
-        if (screenW <= 0 || screenH <= 0) return
-        val media = feedMedia(decor, screenW, screenH, playersOnly = false)
-        val pager = feedOf(media, screenW, screenH) ?: return
-        val page = settledPage(media.firstOrNull(), pager, screenW, screenH) ?: return
-        clearNativeClearSchedule()
-        nativeClearPage = WeakReference(page)
-        lastNativeClearAtMs = SystemClock.uptimeMillis()
+    /** True while continuous clear should pre-hide page chrome as soon as pages appear. */
+    @JvmStatic
+    fun continuousClearArmed(): Boolean =
+        pinchKept && pinchGestureArmed()
+
+    /**
+     * 方案 2: hide interaction layers as soon as a feed page / layer is created or attached,
+     * instead of waiting for the next concealFeed tick after the swipe settles.
+     */
+    @JvmStatic
+    fun onFeedPageReady(page: View) {
+        if (!continuousClearArmed()) return
+        val hide = Runnable {
+            if (!continuousClearArmed() || !page.isAttachedToWindow) return@Runnable
+            if (isFeedInteractionLayer(page) && !keepsPinchChrome(page)) {
+                conceal(page)
+            } else {
+                concealPageOverlay(page)
+            }
+            releaseNativeClearChrome()
+            reassert()
+            val root = page.rootView
+            sessions.forEach { session ->
+                val host = session.activity.get() ?: return@forEach
+                if (host.window?.decorView === root) session.start()
+            }
+        }
+        if (!earlyPages.add(page)) {
+            if (page.isAttachedToWindow) {
+                hide.run()
+                page.post(hide)
+            }
+            return
+        }
+        val preDraw = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                val observer = page.viewTreeObserver
+                if (observer.isAlive) observer.removeOnPreDrawListener(this)
+                hide.run()
+                return true
+            }
+        }
+        fun arm() {
+            hide.run()
+            page.post(hide)
+            page.postDelayed(hide, 16L)
+            page.postDelayed(hide, 48L)
+            val observer = page.viewTreeObserver
+            if (observer.isAlive) observer.addOnPreDrawListener(preDraw)
+        }
+        if (page.isAttachedToWindow) {
+            arm()
+        } else {
+            page.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    v.removeOnAttachStateChangeListener(this)
+                    arm()
+                }
+                override fun onViewDetachedFromWindow(v: View) = Unit
+            })
+        }
     }
 
     /** Floating-dock callback; the dock is not attached in this build. */
@@ -314,11 +343,7 @@ internal object DouyinPlaybackChrome {
                 statusApplied = hideStatus
                 applyStatusBar(host, hideStatus)
             }
-            if (pinchKept && !pinchGestureArmed()) {
-                pinchKept = false
-                clearNativeClearSchedule()
-                nativeClearPage = null
-            }
+            if (pinchKept && !pinchGestureArmed()) pinchKept = false
             val idle = !pinchKept &&
                 idleClearArmed() &&
                 SystemClock.uptimeMillis() - lastTouchAtMs >= IDLE_HIDE_MS
@@ -326,10 +351,6 @@ internal object DouyinPlaybackChrome {
                 pinchKept -> Mode.PINCH
                 idle -> Mode.IDLE
                 else -> Mode.NONE
-            }
-            if (mode != Mode.PINCH) {
-                clearNativeClearSchedule()
-                if (mode == Mode.NONE) nativeClearPage = null
             }
             applyMode(host, this, mode)
             host.window?.decorView?.postOnAnimation(this)
@@ -373,11 +394,8 @@ internal object DouyinPlaybackChrome {
     }
 
     /**
-     * Sticky continuous clear across videos.
-     *
-     * Default: after the settled page changes, inject a pinch-out so Douyin enters **native**
-     * clear on that page; this method only keeps top tabs / bottom bar hidden.
-     * [LEGACY_PAGE_OVERLAY_HIDE] restores the older per-page interaction-layer walk.
+     * Sticky continuous clear: match Douyin native clear across videos — hide page overlays and
+     * also top tabs / bottom bar. Pager pages stay so the next video scrolls in already cleared.
      */
     private fun concealFeed(activity: Activity, session: Session, minIntervalMs: Long) {
         val decor = activity.window?.decorView as? ViewGroup ?: return
@@ -400,22 +418,16 @@ internal object DouyinPlaybackChrome {
             } else if (now - feedLostAtMs >= PINCH_FEED_LOST_MS && concealed.isNotEmpty()) {
                 revealNonVideo()
             }
-            clearNativeClearSchedule()
             return
         }
         feedLostAtMs = 0L
         releaseDecorChrome(decor)
         // Undo any prior blanket hide that swallowed seek / pause / speed on a new page.
         releaseNativeClearChrome()
-        if (LEGACY_PAGE_OVERLAY_HIDE) {
-            for (index in 0 until pager.childCount) {
-                concealPageOverlay(pager.getChildAt(index))
-            }
-        } else {
-            // Leave page-local chrome to Douyin native clear; only keep rails hidden.
-            releaseFeedInteractionLayers()
-            val page = settledPage(media.firstOrNull(), pager, screenW, screenH)
-            if (page != null) scheduleNativeClear(activity, page, session)
+        for (index in 0 until pager.childCount) {
+            val child = pager.getChildAt(index)
+            concealPageOverlay(child)
+            onFeedPageReady(child)
         }
         // Native clear also drops 热点/推荐 and 首页/朋友. Keep them hidden across swipes.
         concealAround(pager, decor) { child ->
@@ -424,196 +436,6 @@ internal object DouyinPlaybackChrome {
         collapseDanmaku(decor)
         reassert()
         ensureWatcher(decor, session)
-    }
-
-    /** Page that owns the centred media and is close enough to count as settled. */
-    private fun settledPage(
-        media: View?,
-        pager: ViewGroup,
-        screenW: Int,
-        screenH: Int,
-    ): View? {
-        if (media == null) return null
-        val page = pageUnder(media, pager) ?: return null
-        val loc = IntArray(2)
-        media.getLocationOnScreen(loc)
-        val cx = loc[0] + media.width / 2f
-        val cy = loc[1] + media.height / 2f
-        val dx = kotlin.math.abs(cx - screenW / 2f)
-        val dy = kotlin.math.abs(cy - screenH / 2f)
-        // Still flinging / half-swiped: wait.
-        if (dx > screenW * 0.18f || dy > screenH * 0.18f) return null
-        return page
-    }
-
-    private fun pageUnder(media: View, pager: ViewGroup): View? {
-        var node: View? = media
-        var child: View? = null
-        while (node != null) {
-            val parent = node.parent as? ViewGroup ?: return null
-            if (parent === pager) return node
-            child = node
-            node = parent
-        }
-        return child
-    }
-
-    private fun scheduleNativeClear(activity: Activity, page: View, session: Session) {
-        val already = nativeClearPage?.get()
-        if (already === page) return
-        val pending = nativeClearScheduledFor?.get()
-        if (pending === page) return
-        // Recent real touch: let the fling finish; session loop will retry next frames.
-        if (SystemClock.uptimeMillis() - session.lastTouchAtMs < NATIVE_CLEAR_SETTLE_MS) return
-        if (SystemClock.uptimeMillis() - lastNativeClearAtMs < NATIVE_CLEAR_COOLDOWN_MS) return
-        clearNativeClearSchedule()
-        nativeClearScheduledFor = WeakReference(page)
-        nativeClearHost = WeakReference(activity)
-        page.postDelayed(nativeClearRunnable, NATIVE_CLEAR_SETTLE_MS)
-    }
-
-    private fun clearNativeClearSchedule() {
-        val page = nativeClearScheduledFor?.get()
-        nativeClearScheduledFor = null
-        page?.removeCallbacks(nativeClearRunnable)
-    }
-
-    private fun runNativeClearInject() {
-        val page = nativeClearScheduledFor?.get()
-        nativeClearScheduledFor = null
-        if (!pinchKept || page == null || !page.isAttachedToWindow) return
-        if (nativeClearPage?.get() === page) return
-        val host = nativeClearHost?.get() ?: return
-        val session = sessionOf(host)
-        if (session != null && SystemClock.uptimeMillis() - session.lastTouchAtMs < 40L) {
-            // Finger still down / just lifted mid-swipe — retry shortly.
-            nativeClearScheduledFor = WeakReference(page)
-            page.postDelayed(nativeClearRunnable, NATIVE_CLEAR_SETTLE_MS)
-            return
-        }
-        if (injectPinchOut(page)) {
-            nativeClearPage = WeakReference(page)
-            lastNativeClearAtMs = SystemClock.uptimeMillis()
-            Log.i(TAG, "Douyin native clear requested for settled page")
-        }
-    }
-
-    /**
-     * Synthetic two-finger expand on the settled page so Douyin runs its own clear.
-     * Events are marked via [injectingNativeClear] so [onTouch] does not toggle sticky state.
-     */
-    private fun injectPinchOut(target: View): Boolean {
-        val w = target.width
-        val h = target.height
-        if (w <= 0 || h <= 0) return false
-        val density = target.resources.displayMetrics.density
-        val cx = w / 2f
-        val cy = h / 2f
-        val start = 56f * density
-        val end = 140f * density
-        val downTime = SystemClock.uptimeMillis()
-        injectingNativeClear = true
-        try {
-            dispatchPointers(target, downTime, downTime, MotionEvent.ACTION_DOWN, cx, cy - start / 2f)
-            dispatchPointers(
-                target,
-                downTime,
-                downTime + 8,
-                MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
-                cx,
-                cy - start / 2f,
-                cx,
-                cy + start / 2f,
-            )
-            var t = downTime + 16
-            for (step in 1..4) {
-                val span = start + (end - start) * (step / 4f)
-                dispatchPointers(
-                    target,
-                    downTime,
-                    t,
-                    MotionEvent.ACTION_MOVE,
-                    cx,
-                    cy - span / 2f,
-                    cx,
-                    cy + span / 2f,
-                )
-                t += 12
-            }
-            dispatchPointers(
-                target,
-                downTime,
-                t,
-                MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT),
-                cx,
-                cy - end / 2f,
-                cx,
-                cy + end / 2f,
-            )
-            dispatchPointers(target, downTime, t + 8, MotionEvent.ACTION_UP, cx, cy - end / 2f)
-            return true
-        } catch (error: Throwable) {
-            Log.w(TAG, "Douyin native clear inject failed", error)
-            return false
-        } finally {
-            injectingNativeClear = false
-        }
-    }
-
-    private fun dispatchPointers(
-        target: View,
-        downTime: Long,
-        eventTime: Long,
-        action: Int,
-        x0: Float,
-        y0: Float,
-        x1: Float = x0,
-        y1: Float = y0,
-    ) {
-        val props = arrayOf(
-            MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER },
-            MotionEvent.PointerProperties().apply { id = 1; toolType = MotionEvent.TOOL_TYPE_FINGER },
-        )
-        val coords = arrayOf(
-            MotionEvent.PointerCoords().apply { x = x0; y = y0; pressure = 1f; size = 1f },
-            MotionEvent.PointerCoords().apply { x = x1; y = y1; pressure = 1f; size = 1f },
-        )
-        val pointerCount = if (
-            action == MotionEvent.ACTION_DOWN ||
-            action == MotionEvent.ACTION_UP ||
-            (action and MotionEvent.ACTION_MASK) == MotionEvent.ACTION_UP
-        ) 1 else 2
-        val event = MotionEvent.obtain(
-            downTime,
-            eventTime,
-            action,
-            pointerCount,
-            props,
-            coords,
-            0,
-            0,
-            1f,
-            1f,
-            0,
-            0,
-            0,
-            0,
-        )
-        try {
-            target.dispatchTouchEvent(event)
-        } finally {
-            event.recycle()
-        }
-    }
-
-    /** Put back interaction layers previously hidden by the legacy walk. */
-    private fun releaseFeedInteractionLayers() {
-        if (concealed.isEmpty()) return
-        snapshotConcealed()
-        for (view in scratch) {
-            if (isFeedInteractionLayer(view) && !keepsPinchChrome(view)) release(view)
-        }
-        scratch.clear()
     }
 
     /** Put back Douyin clear chrome we may have hidden while a recycled page was still inflating. */
@@ -892,7 +714,6 @@ internal object DouyinPlaybackChrome {
     /** Detached (recycled) views are restored too, or they come back hidden later. */
     private fun revealNonVideo() {
         clearWatcher()
-        clearNativeClearSchedule()
         lastWalkAtMs = 0L
         feedLostAtMs = 0L
         protectedMedia = emptyList()
