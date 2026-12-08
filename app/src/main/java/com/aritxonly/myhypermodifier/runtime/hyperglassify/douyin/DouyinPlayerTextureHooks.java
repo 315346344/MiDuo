@@ -19,7 +19,7 @@ import io.github.libxposed.api.XposedModule;
  * Feed TextureView center-crop fill. On fold/wide portrait panels Douyin often lays the
  * TextureView out as 9:16 with black bars on the parent; {@code setTransform} cannot remove
  * those — cover by scaling the TextureView against the window with {@code setScaleX/Y}.
- * Factory class is obfuscated per release ({@code X.0Esm} / {@code X.0GO1}).
+ * Factory class is obfuscated per release ({@code X.11D1} / {@code X.0Esm} / {@code X.0GO1}).
  */
 final class DouyinPlayerTextureHooks {
     private static final String TAG = "MiDuo-Crop";
@@ -30,6 +30,7 @@ final class DouyinPlayerTextureHooks {
     private static final ThreadLocal<Boolean> CROPPING = ThreadLocal.withInitial(() -> Boolean.FALSE);
     private static final AtomicLong LAST_DIAG_MS = new AtomicLong();
     private static final String[] FACTORIES = {
+            "X.11D1", // 41.5.0 (410501)
             "X.0Esm", // 41.4.0 (410401)
             "X.0GO1", // 40.7.0
     };
@@ -61,10 +62,6 @@ final class DouyinPlayerTextureHooks {
                 });
         Class<?> feed = Class.forName("com.ss.android.ugc.aweme.feed.ui.FeedVideoPlayerView", false, loader);
         Method videoView = feed.getMethod("getVideoView");
-        Method create = findFactory(loader);
-        if (create == null) throw new NoSuchMethodException("Douyin feed texture factory");
-        Method output = create.getDeclaringClass().getMethod("getView");
-        String factoryName = create.getDeclaringClass().getName();
         module.hook(feed.getDeclaredMethod("LJJIJIIJIL"))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     if (!DouyinTargetPolicy.enabled())
@@ -73,23 +70,7 @@ final class DouyinPlayerTextureHooks {
                     trackPlayerTexture(chain.getThisObject(), videoView, "feed-init");
                     return result;
                 });
-        module.hook(create).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
-            if (!DouyinTargetPolicy.enabled() || FEED.get() == 0)
-                return chain.proceed();
-            Object result = chain.proceed(new Object[] {chain.getArg(0), false});
-            Object view = result == null ? null : output.invoke(result);
-            if (view instanceof TextureView) {
-                trackTexture((TextureView) view, "factory");
-                if (!reported) {
-                    reported = true;
-                    Log.w(TAG, "factory ready " + factoryName);
-                }
-            } else {
-                diag("factory-miss view=" + (view == null ? "null" : view.getClass().getName()));
-            }
-            return result;
-        });
-        // Track feed KeepSurface views even when recycle skips the factory (no FEED gate).
+        // KeepSurface tracking must install even when the obfuscated factory name moved.
         try {
             Class<?> keep = Class.forName(
                     "com.ss.android.ugc.playerkit.videoview.KeepSurfaceTextureView", false, loader);
@@ -103,6 +84,30 @@ final class DouyinPlayerTextureHooks {
                         });
             }
         } catch (ClassNotFoundException ignored) {
+        }
+        Method create = findFactory(loader);
+        String factoryName = "-";
+        if (create != null) {
+            Method output = create.getDeclaringClass().getMethod("getView");
+            factoryName = create.getDeclaringClass().getName();
+            module.hook(create).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
+                if (!DouyinTargetPolicy.enabled() || FEED.get() == 0)
+                    return chain.proceed();
+                Object result = chain.proceed(new Object[] {chain.getArg(0), false});
+                Object view = result == null ? null : output.invoke(result);
+                if (view instanceof TextureView) {
+                    trackTexture((TextureView) view, "factory");
+                    if (!reported) {
+                        reported = true;
+                        Log.w(TAG, "factory ready " + create.getDeclaringClass().getName());
+                    }
+                } else {
+                    diag("factory-miss view=" + (view == null ? "null" : view.getClass().getName()));
+                }
+                return result;
+            });
+        } else {
+            Log.w(TAG, "factory not found; KeepSurface tracking only");
         }
         Log.w(TAG, "hooks installed factory=" + factoryName
                 + " cropEnabled=" + ModuleSettings.douyinVideoCropFillEnabled);
