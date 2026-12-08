@@ -166,7 +166,6 @@ final class GestureHandleHooks {
     private static Object draw(XposedInterface.Chain chain) throws Throwable {
         if (!ModuleSettings.gestureHandleEnabled) return chain.proceed();
         View view = (View) chain.getThisObject();
-        if (view.getDisplay() == null || view.getDisplay().getDisplayId() != 0) return chain.proceed();
         trackHandle(view);
         long now = SystemClock.uptimeMillis();
         boolean systemHidden = rulesPresent && stockHidden;
@@ -683,7 +682,9 @@ final class GestureHandleHooks {
     }
 
     private static boolean appliesTo(View view) {
-        if (view.getDisplay() == null || view.getDisplay().getDisplayId() != 0) return false;
+        // Apply on every display (fold cover / secondary). Restricting to display 0 left the
+        // outer-screen pill untouched, which looked like the feature never hid anything.
+        if (view.getDisplay() == null) return false;
         KeyguardManager keyguard = view.getContext().getSystemService(KeyguardManager.class);
         return keyguard == null || !keyguard.isKeyguardLocked();
     }

@@ -89,8 +89,8 @@ public final class MyHyperModifier extends XposedModule {
     private void scheduleDeferredHandleHooks(ClassLoader classLoader) {
         if (classLoader == null || !HANDLE_HOOKS_SCHEDULED.compareAndSet(false, true)) return;
         Runnable install = () -> {
-            if (!HANDLE_HOOKS_RUNNING.compareAndSet(false, true)) return;
             if (!ModuleSettings.moduleHooksEnabled) return;
+            if (!HANDLE_HOOKS_RUNNING.compareAndSet(false, true)) return;
             installSafely(SYSTEM_UI, "手势提示线",
                     () -> GestureHandleHooks.install(this, classLoader));
         };
@@ -98,6 +98,11 @@ public final class MyHyperModifier extends XposedModule {
             DEFERRED_WORKER.schedule(install, FALLBACK_DELAY_MS, TimeUnit.MILLISECONDS);
             Choreographer.getInstance().postFrameCallback(frame -> DEFERRED_WORKER.schedule(
                     install, FRAME_SETTLE_DELAY_MS, TimeUnit.MILLISECONDS));
+            // If the master switch was off during the deferred window, install once it turns on.
+            ModuleSettings.onChanged(() -> {
+                if (!ModuleSettings.moduleHooksEnabled || HANDLE_HOOKS_RUNNING.get()) return;
+                DEFERRED_WORKER.execute(install);
+            });
         } catch (Throwable error) {
             HANDLE_HOOKS_SCHEDULED.set(false);
             HookDiagnostics.failure(SYSTEM_UI, "手势提示线调度", error);

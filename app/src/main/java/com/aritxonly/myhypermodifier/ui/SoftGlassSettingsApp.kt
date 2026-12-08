@@ -276,8 +276,15 @@ private fun HomePage(
     Card {
         NavigationRow(
             title = "手势提示线",
-            subtitle = if (settings.gestureHandleEnabled) "已接管底部小横条" else "已关闭",
-            active = settings.gestureHandleEnabled,
+            subtitle = when {
+                "com.android.systemui" !in scope -> "未授权 SystemUI 作用域"
+                !settings.gestureHandleEnabled -> "已关闭"
+                settings.gestureHandlePreset == GestureHandlePresets.HIDE -> "全部隐藏"
+                settings.gestureHandlePreset == GestureHandlePresets.SHOW -> "全部显示"
+                settings.gestureHandlePreset == GestureHandlePresets.IMMERSIVE -> "全部沉浸"
+                else -> "已接管底部小横条"
+            },
+            active = settings.gestureHandleEnabled && "com.android.systemui" in scope,
             inScope = "com.android.systemui" in scope,
             onClick = { onNavigate(Page.GESTURE) },
         )
@@ -367,9 +374,24 @@ private fun GestureHandlePage(
     Card {
         SwitchRow(
             title = "接管手势提示线",
-            subtitle = "控制底部小横条的显示、动画与触摸唤醒",
+            subtitle = "控制底部小横条的显示、动画与触摸唤醒；首次打开默认全部隐藏",
             checked = settings.gestureHandleEnabled,
-            onCheckedChange = { onUpdate(settings.copy(gestureHandleEnabled = it)) },
+            onCheckedChange = { enabled ->
+                val promoteHide = enabled
+                    && settings.gestureHandleAppModes.isEmpty()
+                    && (settings.gestureHandlePreset == GestureHandlePresets.STOCK
+                        || settings.gestureHandlePreset == GestureHandlePresets.SHOW)
+                onUpdate(
+                    settings.copy(
+                        gestureHandleEnabled = enabled,
+                        gestureHandlePreset = if (promoteHide) {
+                            GestureHandlePresets.HIDE
+                        } else {
+                            settings.gestureHandlePreset
+                        },
+                    ),
+                )
+            },
         )
     }
 
@@ -418,7 +440,7 @@ private fun GestureHandlePage(
             onClick = onOpenApps,
         )
     }
-    Hint("单独分配优先于上方预设。改完后一般无需重启，切到目标应用即可生效；若无变化可重启一次 SystemUI。")
+    Hint("单独分配优先于上方预设。需勾选 LSPosed → SystemUI；改完后切一下应用即可，无变化时强停系统界面或重启。折叠外屏也会生效。")
 
     SectionLabel("交互")
     Card {

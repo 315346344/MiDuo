@@ -16,7 +16,7 @@ data class ModifierSettings(
     val moduleHooksEnabled: Boolean = true,
     // Gesture handle
     val gestureHandleEnabled: Boolean = false,
-    val gestureHandlePreset: String = GestureHandlePresets.STOCK,
+    val gestureHandlePreset: String = GestureHandlePresets.HIDE,
     val gestureHandleAppModes: Map<String, String> = emptyMap(),
     val gestureHandleTouchReveal: Boolean = false,
     val gestureHandleSwipeMotion: Boolean = false,

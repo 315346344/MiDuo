@@ -29,7 +29,8 @@ public final class GestureHandlePresets {
         if (valid(value)) return value;
         // Previous releases stored the all-system choice as a Boolean or JSON "system".
         if ("system".equals(value)) return SHOW;
-        return legacyModulePreset ? MODULE : SHOW;
+        // Unconfigured installs should hide on first enable — SHOW looked like "opened but inert".
+        return legacyModulePreset ? MODULE : HIDE;
     }
 
     private static Map<String, String> moduleApps() {
