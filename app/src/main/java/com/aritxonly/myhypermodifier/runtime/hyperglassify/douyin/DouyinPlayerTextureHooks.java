@@ -132,9 +132,8 @@ final class DouyinPlayerTextureHooks {
     }
 
     /**
-     * After the player writes its fit matrix, replace it with a centered cover crop when the
-     * video and the view share orientation. A mismatch (landscape clip on a portrait phone) is
-     * left to the player. Turning the switch off leaves the next player matrix in place.
+     * After the player writes its fit matrix, replace it with a centered cover crop so the
+     * buffer fills the TextureView (pillar/letter bars gone). Off → next player matrix stays.
      */
     private static void applyCenterCrop(TextureView texture) {
         if (!ModuleSettings.douyinVideoCropFillEnabled) return;
@@ -143,9 +142,6 @@ final class DouyinPlayerTextureHooks {
         if (viewW < 2 || viewH < 2) return;
         int[] buffer = bufferSize(texture.getSurfaceTexture());
         if (buffer == null) return;
-        float viewAspect = viewW / (float) viewH;
-        float bufferAspect = buffer[0] / (float) buffer[1];
-        if ((viewAspect < 1f) != (bufferAspect < 1f)) return;
         float scale = Math.max(viewW / (float) buffer[0], viewH / (float) buffer[1]);
         float sx = buffer[0] * scale / viewW;
         float sy = buffer[1] * scale / viewH;
