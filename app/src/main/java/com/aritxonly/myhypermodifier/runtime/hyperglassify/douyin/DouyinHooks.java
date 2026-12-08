@@ -23,6 +23,7 @@ final class DouyinHooks {
     static void install(XposedModule module, ClassLoader loader, String packageName) {
         if (!INSTALLED.compareAndSet(false, true)) return;
         DouyinTargetPolicy.configure(packageName);
+        DouyinNativeCleanKeeper.install(module, loader, packageName);
         try {
             Class<?> main = Class.forName("com.ss.android.ugc.aweme.main.MainActivity", false, loader);
             installChatVisibility(module, loader, main);

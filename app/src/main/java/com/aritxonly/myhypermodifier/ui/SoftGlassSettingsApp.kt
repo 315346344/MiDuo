@@ -328,7 +328,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
         HorizontalDivider()
         SwitchRow(
             title = "连续清屏",
-            subtitle = "双指外滑后跨视频保持：收起顶栏底栏与点赞文案，保留原生清屏的进度/暂停等；双指内捏退出",
+            subtitle = "双指外滑进入抖音原生清屏后，上下滑到下一条仍保持清屏；双指内捏、返回或点关闭退出",
             checked = settings.douyinPinchClearEnabled,
             onCheckedChange = { enabled ->
                 onUpdate(
@@ -362,7 +362,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
             onCheckedChange = { onUpdate(settings.copy(douyinHideStatusBarEnabled = it)) },
         )
     }
-    Hint("改完后重启抖音。两模式二选一：「三秒自动清屏」临时收起、触摸即恢复；「连续清屏」双指外滑后顶栏/底栏/互动层跨视频保持隐藏，双指内捏退出。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图。")
+    Hint("改完后重启抖音。两模式二选一：「三秒自动清屏」临时收起、触摸即恢复；「连续清屏」打开抖音自带的清屏连播，双指外滑进清屏后上下滑保持，双指内捏退出（按抖音 41.4.0 适配，其它版本找不到入口时改为模块收起顶栏/底栏/互动层）。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图，原生清屏连播时由抖音自己处理。")
 }
 
 @Composable

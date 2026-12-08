@@ -28,7 +28,9 @@ import kotlin.math.hypot
  * Two exclusive clear modes (二选一):
  * - 三秒自动清屏: after 3 s without touch, temporarily clear chrome; any touch restores.
  *   Not sticky — swiping to the next video also restores via the touch.
- * - 连续清屏: pinch-out enters sticky clear across videos until pinch-in.
+ * - 连续清屏: Douyin's native pinch clean mode carried across videos by
+ *   [DouyinNativeCleanKeeper]; where its anchors are missing, pinch-out enters a sticky view-walk
+ *   clear across videos until pinch-in.
  *
  * Black-screen rules: a view that holds a player or picture is never hidden, pages of a pager are
  * never hidden, and only visibility is written. While a view is hidden, what Douyin asks for is
@@ -140,7 +142,8 @@ internal object DouyinPlaybackChrome {
         val session = sessionOf(activity) ?: return
         session.lastTouchAtMs = SystemClock.uptimeMillis()
         when (session.trackPinch(event, activity.resources.displayMetrics.density)) {
-            PINCH_OUT -> if (!pinchKept && pinchGestureArmed()) keepPinchClear(activity, session)
+            PINCH_OUT -> if (!pinchKept && pinchGestureArmed() && !DouyinNativeCleanKeeper.ready())
+                keepPinchClear(activity, session)
             PINCH_IN -> if (pinchKept) {
                 pinchKept = false
                 Log.i(TAG, "Douyin continuous clear released")
