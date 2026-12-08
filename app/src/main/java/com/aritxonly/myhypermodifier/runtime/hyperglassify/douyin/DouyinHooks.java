@@ -53,12 +53,13 @@ final class DouyinHooks {
                 return chain.proceed();
             });
             hook(module, main.getDeclaredMethod("dispatchTouchEvent", MotionEvent.class), "touch", chain -> {
-                Object result = chain.proceed();
+                // Observe before Douyin handles the event. Native clear can CANCEL the gesture
+                // afterward, which would erase POINTER_UP and break continuous clear detection.
                 Activity activity = (Activity) chain.getThisObject();
                 if (CREATED.contains(activity)) {
                     DouyinFloatingNavigation.onTouchEvent(activity, (MotionEvent) chain.getArg(0));
                 }
-                return result;
+                return chain.proceed();
             });
             hook(module, main.getDeclaredMethod("onWindowFocusChanged", boolean.class), "focus", chain -> {
                 Object result = chain.proceed();

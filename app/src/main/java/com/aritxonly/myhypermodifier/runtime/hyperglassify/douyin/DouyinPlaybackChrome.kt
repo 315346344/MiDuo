@@ -157,8 +157,10 @@ internal object DouyinPlaybackChrome {
         val decor = activity.window?.decorView as? ViewGroup ?: return
         val screenW = decor.width
         val screenH = decor.height
-        val playing = screenW > 0 && screenH > 0 &&
-            feedOf(feedMedia(decor, screenW, screenH, playersOnly = true), screenW, screenH) != null
+        if (screenW <= 0 || screenH <= 0) return
+        // Prefer a playing surface; fall back to any on-screen feed media (photo posts).
+        val playing = feedOf(feedMedia(decor, screenW, screenH, playersOnly = true), screenW, screenH) != null ||
+            feedOf(feedMedia(decor, screenW, screenH, playersOnly = false), screenW, screenH) != null
         if (!playing) {
             if (!reportedNoFeed) {
                 reportedNoFeed = true
@@ -210,6 +212,7 @@ internal object DouyinPlaybackChrome {
         var applied = Mode.NONE
         var statusApplied: Boolean? = null
         private var pinchTracking = false
+        private var pinchReported = PINCH_NONE
         private var pinchStartSpan = 0f
         private var pinchLastSpan = 0f
 
@@ -228,27 +231,55 @@ internal object DouyinPlaybackChrome {
             }
         }
 
-        /** Two-finger gestures only; reports the direction when the first of the two lifts. */
+        /**
+         * Two-finger gestures. Reports as soon as the span crosses the threshold on MOVE, so a
+         * later CANCEL from Douyin's native clear cannot erase the pinch-out.
+         */
         fun trackPinch(event: MotionEvent, density: Float): Int {
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP -> {
                     pinchTracking = false
+                    pinchReported = PINCH_NONE
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    val result = finishPinch(density)
+                    pinchTracking = false
+                    pinchReported = PINCH_NONE
+                    return result
+                }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     pinchTracking = event.pointerCount == 2
+                    pinchReported = PINCH_NONE
                     if (pinchTracking) {
                         pinchStartSpan = span(event)
                         pinchLastSpan = pinchStartSpan
                     }
                 }
-                MotionEvent.ACTION_MOVE ->
-                    if (pinchTracking && event.pointerCount == 2) pinchLastSpan = span(event)
+                MotionEvent.ACTION_MOVE -> if (pinchTracking && event.pointerCount >= 2) {
+                    pinchLastSpan = span(event)
+                    if (pinchReported == PINCH_NONE) {
+                        val direction = classifyPinch(pinchStartSpan, pinchLastSpan, density)
+                        if (direction != PINCH_NONE) {
+                            pinchReported = direction
+                            return direction
+                        }
+                    }
+                }
                 MotionEvent.ACTION_POINTER_UP -> if (pinchTracking) {
-                    pinchTracking = false
-                    if (event.pointerCount == 2) pinchLastSpan = span(event)
-                    return classifyPinch(pinchStartSpan, pinchLastSpan, density)
+                    if (event.pointerCount >= 2) pinchLastSpan = span(event)
+                    val result = finishPinch(density)
+                    pinchTracking = event.pointerCount > 2
+                    if (!pinchTracking) pinchReported = PINCH_NONE
+                    return result
                 }
             }
             return PINCH_NONE
+        }
+
+        private fun finishPinch(density: Float): Int {
+            if (!pinchTracking) return PINCH_NONE
+            if (pinchReported != PINCH_NONE) return PINCH_NONE
+            return classifyPinch(pinchStartSpan, pinchLastSpan, density)
         }
 
         override fun run() {
@@ -276,11 +307,11 @@ internal object DouyinPlaybackChrome {
         hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
 
     private fun classifyPinch(start: Float, end: Float, density: Float): Int {
-        if (start < 16f * density) return PINCH_NONE
-        val travel = 32f * density
+        if (start < 12f * density) return PINCH_NONE
+        val travel = 24f * density
         return when {
-            end >= start * 1.15f && end - start >= travel -> PINCH_OUT
-            end <= start * 0.87f && start - end >= travel -> PINCH_IN
+            end >= start * 1.12f && end - start >= travel -> PINCH_OUT
+            end <= start * 0.90f && start - end >= travel -> PINCH_IN
             else -> PINCH_NONE
         }
     }
