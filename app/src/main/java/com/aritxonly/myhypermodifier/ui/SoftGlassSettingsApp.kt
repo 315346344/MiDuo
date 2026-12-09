@@ -307,9 +307,32 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
         HorizontalDivider()
         SwitchRow(
             title = "视频裁切铺满",
-            subtitle = "视频/图片/动图居中裁切铺满，去掉四周留边",
+            subtitle = "视频/图片/动图居中裁切铺满，去掉四周留边。与「视频位置优化」二选一",
             checked = settings.douyinVideoCropFillEnabled,
-            onCheckedChange = { onUpdate(settings.copy(douyinVideoCropFillEnabled = it)) },
+            onCheckedChange = { enabled ->
+                onUpdate(
+                    settings.copy(
+                        douyinVideoCropFillEnabled = enabled,
+                        douyinVideoPositionOptimizeEnabled =
+                            if (enabled) false else settings.douyinVideoPositionOptimizeEnabled,
+                    ),
+                )
+            },
+        )
+        HorizontalDivider()
+        SwitchRow(
+            title = "视频位置优化",
+            subtitle = "调整视频画面位置（功能稍后接入）。与「视频裁切铺满」二选一",
+            checked = settings.douyinVideoPositionOptimizeEnabled,
+            onCheckedChange = { enabled ->
+                onUpdate(
+                    settings.copy(
+                        douyinVideoPositionOptimizeEnabled = enabled,
+                        douyinVideoCropFillEnabled =
+                            if (enabled) false else settings.douyinVideoCropFillEnabled,
+                    ),
+                )
+            },
         )
         HorizontalDivider()
         SwitchRow(

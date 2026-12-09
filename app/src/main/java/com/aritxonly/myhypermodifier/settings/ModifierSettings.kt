@@ -25,6 +25,8 @@ data class ModifierSettings(
     val douyinPinchClearEnabled: Boolean = false,
     val douyinCollapseDanmakuEnabled: Boolean = false,
     val douyinVideoCropFillEnabled: Boolean = false,
+    /** Adjust video layout position. Mutually exclusive with crop-fill. */
+    val douyinVideoPositionOptimizeEnabled: Boolean = false,
     val douyinHideStatusBarEnabled: Boolean = false,
     /** Hide the status bar only while Douyin clean mode (or module clear) is active. */
     val douyinHideStatusBarOnClearEnabled: Boolean = false,
@@ -47,6 +49,7 @@ object ModifierSettingsStore {
     private const val KEY_DOUYIN_PINCH_CLEAR = "douyin_pinch_clear_enabled"
     private const val KEY_DOUYIN_COLLAPSE_DANMAKU = "douyin_collapse_danmaku_enabled"
     private const val KEY_DOUYIN_VIDEO_CROP = "douyin_video_crop_fill_enabled"
+    private const val KEY_DOUYIN_VIDEO_POSITION = "douyin_video_position_optimize_enabled"
     private const val KEY_DOUYIN_HIDE_STATUS = "douyin_hide_status_bar"
     private const val KEY_DOUYIN_HIDE_STATUS_ON_CLEAR = "douyin_hide_status_bar_on_clear"
     private const val KEY_DOUYIN_DOCK_WIDTH = "douyin_dock_width_fraction"
@@ -76,6 +79,10 @@ object ModifierSettingsStore {
                 !preferences.getBoolean(KEY_DOUYIN_IDLE_HIDE, true),
             douyinCollapseDanmakuEnabled = preferences.getBoolean(KEY_DOUYIN_COLLAPSE_DANMAKU, false),
             douyinVideoCropFillEnabled = preferences.getBoolean(KEY_DOUYIN_VIDEO_CROP, false),
+            // Prefer crop-fill if an older build left both on.
+            douyinVideoPositionOptimizeEnabled =
+                preferences.getBoolean(KEY_DOUYIN_VIDEO_POSITION, false) &&
+                    !preferences.getBoolean(KEY_DOUYIN_VIDEO_CROP, false),
             douyinHideStatusBarEnabled = preferences.getBoolean(KEY_DOUYIN_HIDE_STATUS, false),
             douyinHideStatusBarOnClearEnabled =
                 preferences.getBoolean(KEY_DOUYIN_HIDE_STATUS_ON_CLEAR, false),
@@ -101,6 +108,7 @@ object ModifierSettingsStore {
             .putBoolean(KEY_DOUYIN_PINCH_CLEAR, value.douyinPinchClearEnabled)
             .putBoolean(KEY_DOUYIN_COLLAPSE_DANMAKU, value.douyinCollapseDanmakuEnabled)
             .putBoolean(KEY_DOUYIN_VIDEO_CROP, value.douyinVideoCropFillEnabled)
+            .putBoolean(KEY_DOUYIN_VIDEO_POSITION, value.douyinVideoPositionOptimizeEnabled)
             .putBoolean(KEY_DOUYIN_HIDE_STATUS, value.douyinHideStatusBarEnabled)
             .putBoolean(KEY_DOUYIN_HIDE_STATUS_ON_CLEAR, value.douyinHideStatusBarOnClearEnabled)
             .putFloat(KEY_DOUYIN_DOCK_WIDTH, value.douyinDockWidthFraction.coerceIn(0.7f, 1.3f))

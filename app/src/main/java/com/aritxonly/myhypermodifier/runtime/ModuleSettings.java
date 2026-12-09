@@ -62,6 +62,8 @@ final class ModuleSettings {
     static volatile boolean douyinPinchClearEnabled = false;
     static volatile boolean douyinCollapseDanmakuEnabled = false;
     static volatile boolean douyinVideoCropFillEnabled = false;
+    /** Adjust video layout position. Mutually exclusive with {@link #douyinVideoCropFillEnabled}. */
+    static volatile boolean douyinVideoPositionOptimizeEnabled = false;
     static volatile boolean douyinHideStatusBar = false;
     /** Hide status bar only while Douyin / module clean mode is active. */
     static volatile boolean douyinHideStatusBarOnClear = false;
@@ -284,6 +286,10 @@ final class ModuleSettings {
                     && !douyinIdleAutoHideEnabled;
             douyinCollapseDanmakuEnabled = values.getBoolean("douyin_collapse_danmaku_enabled", false);
             douyinVideoCropFillEnabled = values.getBoolean("douyin_video_crop_fill_enabled", false);
+            // Prefer crop-fill if both were somehow left on.
+            douyinVideoPositionOptimizeEnabled =
+                    values.getBoolean("douyin_video_position_optimize_enabled", false)
+                            && !douyinVideoCropFillEnabled;
             douyinHideStatusBar = values.getBoolean("douyin_hide_status_bar", false);
             douyinHideStatusBarOnClear = values.getBoolean("douyin_hide_status_bar_on_clear", false);
             douyinDockWidthFraction = values.getFloat("douyin_dock_width_fraction", 1f);
