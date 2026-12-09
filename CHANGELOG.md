@@ -4,6 +4,10 @@
 
 Mi Duo 从 **0.1.0-miduo** 起作为独立产品线记录。以下 1.1.x 条目保留自 MIDUO 模板上游历史，便于对照玻璃底栏演进。
 
+## 0.1.41-miduo (42)
+
+- 修复 LivePhoto/详情页两侧模糊延伸：窄 TextureView 在 `setScaleX/Y` 后仍强制 cover `setTransform`，不再让抖音 fit 矩阵透出背后模糊条。
+
 ## 0.1.40-miduo (41)
 
 - 「视频裁切铺满」覆盖图片/动图预览：强制 ImageView center-crop，视图小于窗口时再 scale 铺满（详情页四周灰边）。

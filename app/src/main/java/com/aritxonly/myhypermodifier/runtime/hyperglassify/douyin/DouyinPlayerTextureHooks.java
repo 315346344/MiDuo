@@ -81,11 +81,8 @@ final class DouyinPlayerTextureHooks {
                             Boolean.TRUE.equals(CROPPING.get())) {
                         return chain.proceed();
                     }
-                    CropState state = STATE.get(texture);
-                    if (state != null && state.coverApplied && state.coverScale > 1.02f) {
-                        // Narrow-view scale path owns the crop; let Douyin write its matrix.
-                        return chain.proceed();
-                    }
+                    // Always prefer cover over Douyin's fit — including after view-scale, otherwise
+                    // transparent letterbox inside the TextureView shows the blur side panels.
                     Matrix cover = coverTransform(texture);
                     if (cover == null) return chain.proceed();
                     CROPPING.set(Boolean.TRUE);
@@ -271,7 +268,6 @@ final class DouyinPlayerTextureHooks {
                 texture.setScaleX(state.coverScale);
                 texture.setScaleY(state.coverScale);
             }
-            return;
         }
         if (state.transformApplied) {
             Matrix current = new Matrix();
@@ -283,10 +279,8 @@ final class DouyinPlayerTextureHooks {
                 current.setScale(state.sx, state.sy, texW / 2f, texH / 2f);
                 texture.setTransform(current);
             }
-        } else {
-            // Full-size view waiting on buffer size — retry once buffer exists.
-            int[] buffer = bufferSize(texture.getSurfaceTexture());
-            if (buffer != null) applyCenterCrop(texture, "frame-buffer", true);
+        } else if (bufferSize(texture.getSurfaceTexture()) != null) {
+            applyCenterCrop(texture, "frame-buffer", true);
         }
     }
 
@@ -323,7 +317,7 @@ final class DouyinPlayerTextureHooks {
         state.coverH = coverH;
         state.coverScale = coverScale;
 
-        // Case A: TextureView is narrower than the window (fold 9:16 slot).
+        // Case A: TextureView narrower than the window — scale the view to cover.
         if (coverScale > 1.02f) {
             if (!state.unclipped) {
                 unclipParents(texture);
@@ -334,19 +328,20 @@ final class DouyinPlayerTextureHooks {
             if (Math.abs(texture.getScaleX() - coverScale) > 0.01f) texture.setScaleX(coverScale);
             if (Math.abs(texture.getScaleY() - coverScale) > 0.01f) texture.setScaleY(coverScale);
             state.coverApplied = true;
-            state.transformApplied = false;
-            diagApply(why, texture, cover, coverScale, "scale-once");
-            return;
+        } else {
+            if (texture.getScaleX() != 1f) texture.setScaleX(1f);
+            if (texture.getScaleY() != 1f) texture.setScaleY(1f);
+            state.coverApplied = false;
         }
 
-        // Case B: TextureView already fills the window — cover via transform.
-        if (texture.getScaleX() != 1f) texture.setScaleX(1f);
-        if (texture.getScaleY() != 1f) texture.setScaleY(1f);
-        state.coverApplied = false;
-
+        // Always cover inside the TextureView too. Scale alone leaves Douyin's fit matrix, so
+        // transparent side bands show the blur backdrop (looks like uncropped grey/blur edges).
         Matrix matrix = coverTransform(texture);
         if (matrix == null) {
-            diag("skip " + why + " full-view no-buffer tex=" + texW + "x" + texH);
+            if (!state.coverApplied)
+                diag("skip " + why + " no-buffer tex=" + texW + "x" + texH);
+            else
+                diagApply(why, texture, cover, coverScale, "scale-only-no-buffer");
             return;
         }
         texture.setTransform(matrix);
@@ -358,8 +353,8 @@ final class DouyinPlayerTextureHooks {
         state.sx = values[Matrix.MSCALE_X];
         state.sy = values[Matrix.MSCALE_Y];
         state.transformApplied = true;
-        diagApply(why, texture, cover, coverScale, "transform-once sx=" + state.sx + " sy=" + state.sy
-                + " buf=" + buffer[0] + "x" + buffer[1]);
+        diagApply(why, texture, cover, coverScale, (state.coverApplied ? "scale+transform" : "transform")
+                + " sx=" + state.sx + " sy=" + state.sy + " buf=" + buffer[0] + "x" + buffer[1]);
     }
 
     /** Cover matrix for a TextureView that already matches the window size. */
@@ -387,7 +382,7 @@ final class DouyinPlayerTextureHooks {
         state.sx = sx;
         state.sy = sy;
         state.transformApplied = true;
-        state.coverApplied = false;
+        // Do not clear coverApplied — narrow-slot scale and in-view cover can both be active.
         return matrix;
     }
 
