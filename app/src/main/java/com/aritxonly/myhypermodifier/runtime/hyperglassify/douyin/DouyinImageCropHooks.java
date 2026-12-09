@@ -4,9 +4,12 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.util.Log;
+import android.view.SurfaceView;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -15,9 +18,12 @@ import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 
 /**
- * Still / animated-photo crop-fill. Douyin often uses {@link ImageView} (or PhotoView) with
- * fit-center, leaving grey bars on a fold panel; force center-crop and, when the view itself is
- * smaller than the window, scale it to cover.
+ * Still / animated-photo / Live Photo crop-fill.
+ *
+ * <p>Douyin letterboxes with FIT_CENTER, or (Live Photo lightbox) paints a full-bleed ImageView
+ * whose drawable already includes blurred side panels around a narrower sharp slot. Force
+ * center-crop, and when a narrower TextureView/SurfaceView slot exists, zoom the ImageView so
+ * that sharp region covers the window (blur sides push off-screen).
  */
 final class DouyinImageCropHooks {
     private static final String TAG = "MiDuo-Crop";
@@ -73,6 +79,65 @@ final class DouyinImageCropHooks {
         Log.w(TAG, "image crop hooks installed");
     }
 
+    /**
+     * Live Photo pages keep a full-bleed ImageView (sharp + baked blur) above a narrower
+     * TextureView/SurfaceView. Zoom those ImageViews using the media slot size.
+     */
+    static void coverAroundMediaSlot(View media, String why) {
+        if (!armed() || media == null || !media.isAttachedToWindow()) return;
+        int slotW = media.getWidth();
+        int slotH = media.getHeight();
+        if (slotW < 64 || slotH < 64) return;
+        View root = media.getRootView();
+        if (!(root instanceof ViewGroup)) return;
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(root);
+        int visited = 0;
+        while (!queue.isEmpty() && visited < 500) {
+            View node = queue.removeFirst();
+            visited++;
+            if (node instanceof ImageView) {
+                ImageView image = (ImageView) node;
+                int w = image.getWidth();
+                int h = image.getHeight();
+                if (w >= slotW + 8 && h >= slotH * 3 / 4 && (long) w * h >= (long) root.getWidth() * root.getHeight() / 6L) {
+                    track(image);
+                    zoomToSlot(image, slotW, slotH, why + "-around");
+                }
+            }
+            if (node instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) node;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    View child = group.getChildAt(i);
+                    if (child != null) queue.add(child);
+                }
+            }
+        }
+    }
+
+    private static void zoomToSlot(ImageView view, int slotW, int slotH, String why) {
+        if (Boolean.TRUE.equals(APPLYING.get())) return;
+        APPLYING.set(Boolean.TRUE);
+        try {
+            int viewW = view.getWidth();
+            int viewH = view.getHeight();
+            if (viewW < 64 || viewH < 64 || slotW < 64 || slotH < 64) return;
+            float zoom = Math.max(viewW / (float) slotW, viewH / (float) slotH);
+            if (zoom <= 1.02f) return;
+            unclipParents(view);
+            view.setPivotX(viewW / 2f);
+            view.setPivotY(viewH / 2f);
+            if (Math.abs(view.getScaleX() - zoom) > 0.01f) view.setScaleX(zoom);
+            if (Math.abs(view.getScaleY() - zoom) > 0.01f) view.setScaleY(zoom);
+            diag("image " + why + " live-slot-zoom=" + zoom
+                    + " view=" + viewW + "x" + viewH
+                    + " slot=" + slotW + "x" + slotH
+                    + " " + view.getClass().getSimpleName());
+        } finally {
+            APPLYING.set(Boolean.FALSE);
+        }
+    }
+
     private static boolean armed() {
         return ModuleSettings.douyinVideoCropFillEnabled && DouyinTargetPolicy.enabled();
     }
@@ -122,6 +187,25 @@ final class DouyinImageCropHooks {
                         + viewW + "x" + viewH + " " + view.getClass().getSimpleName());
             }
 
+            // Live Photo lightbox: full-bleed ImageView with baked-in blur sides around a narrower
+            // sharp TextureView/SurfaceView slot — zoom so the slot fills the window.
+            int[] slot = mediaSlotSize(view);
+            if (slot != null && slot[0] < viewW - 8) {
+                float zoom = Math.max(viewW / (float) slot[0], viewH / (float) slot[1]);
+                if (zoom > 1.02f) {
+                    unclipParents(view);
+                    view.setPivotX(viewW / 2f);
+                    view.setPivotY(viewH / 2f);
+                    if (Math.abs(view.getScaleX() - zoom) > 0.01f) view.setScaleX(zoom);
+                    if (Math.abs(view.getScaleY() - zoom) > 0.01f) view.setScaleY(zoom);
+                    diag("image " + why + " live-slot-zoom=" + zoom
+                            + " view=" + viewW + "x" + viewH
+                            + " slot=" + slot[0] + "x" + slot[1]
+                            + " " + view.getClass().getSimpleName());
+                    return;
+                }
+            }
+
             // View smaller than the window (inset photo slot) → scale like video TextureView.
             int[] cover = coverSize(view);
             if (cover == null) return;
@@ -143,6 +227,43 @@ final class DouyinImageCropHooks {
         } finally {
             APPLYING.set(Boolean.FALSE);
         }
+    }
+
+    /** Narrow TextureView / SurfaceView used as the real media frame inside a wide photo page. */
+    private static int[] mediaSlotSize(View host) {
+        View root = host.getRootView();
+        if (!(root instanceof ViewGroup)) return null;
+        int hostW = host.getWidth();
+        int hostH = host.getHeight();
+        if (hostW < 64 || hostH < 64) return null;
+        int[] best = null;
+        int bestArea = 0;
+        ArrayDeque<View> queue = new ArrayDeque<>();
+        queue.add(root);
+        int visited = 0;
+        while (!queue.isEmpty() && visited < 500) {
+            View node = queue.removeFirst();
+            visited++;
+            if ((node instanceof TextureView || node instanceof SurfaceView) && node != host) {
+                int w = node.getWidth();
+                int h = node.getHeight();
+                if (w > 64 && h > 64 && w < hostW - 8 && h >= hostH / 3) {
+                    int area = w * h;
+                    if (area > bestArea) {
+                        bestArea = area;
+                        best = new int[] {w, h};
+                    }
+                }
+            }
+            if (node instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) node;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    View child = group.getChildAt(i);
+                    if (child != null) queue.add(child);
+                }
+            }
+        }
+        return best;
     }
 
     private static boolean looksLikeMedia(ImageView view) {

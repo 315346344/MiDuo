@@ -3,9 +3,11 @@ package com.aritxonly.myhypermodifier;
 import android.graphics.Matrix;
 import android.graphics.SurfaceTexture;
 import android.util.Log;
+import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.ViewGroup;
 import android.view.View;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Set;
@@ -31,6 +33,9 @@ final class DouyinPlayerTextureHooks {
     private static boolean reported;
     private static final Set<TextureView> TEXTURES = Collections.newSetFromMap(new WeakHashMap<>());
     private static final Set<TextureView> LISTENED = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Set<SurfaceView> SURFACES = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Set<SurfaceView> SURFACE_LISTENED = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final WeakHashMap<SurfaceView, Float> SURFACE_SCALE = new WeakHashMap<>();
     private static final Set<View> UNCLIPPED = Collections.newSetFromMap(new WeakHashMap<>());
     private static final WeakHashMap<SurfaceTexture, int[]> BUFFER_SIZES = new WeakHashMap<>();
     private static final WeakHashMap<TextureView, CropState> STATE = new WeakHashMap<>();
@@ -121,7 +126,7 @@ final class DouyinPlayerTextureHooks {
         try {
             Class<?> keep = Class.forName(
                     "com.ss.android.ugc.playerkit.videoview.KeepSurfaceTextureView", false, loader);
-            for (java.lang.reflect.Constructor<?> constructor : keep.getDeclaredConstructors()) {
+            for (Constructor<?> constructor : keep.getDeclaredConstructors()) {
                 module.hook(constructor).setId("douyin-feed-texture-ctor-" + constructor.getParameterCount())
                         .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                             Object result = chain.proceed();
@@ -131,6 +136,25 @@ final class DouyinPlayerTextureHooks {
                         });
             }
         } catch (ClassNotFoundException ignored) {
+        }
+        // Live Photo / lightbox often uses plain TextureView + SurfaceView, not KeepSurface/feed factory.
+        for (Constructor<?> constructor : TextureView.class.getDeclaredConstructors()) {
+            module.hook(constructor).setId("douyin-texture-any-" + constructor.getParameterCount())
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
+                        Object result = chain.proceed();
+                        if (result instanceof TextureView)
+                            trackTexture((TextureView) result, "tv-ctor");
+                        return result;
+                    });
+        }
+        for (Constructor<?> constructor : SurfaceView.class.getDeclaredConstructors()) {
+            module.hook(constructor).setId("douyin-surface-any-" + constructor.getParameterCount())
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
+                        Object result = chain.proceed();
+                        if (result instanceof SurfaceView)
+                            trackSurface((SurfaceView) result, "sv-ctor");
+                        return result;
+                    });
         }
         Method create = findFactory(loader);
         String factoryName = "-";
@@ -340,8 +364,10 @@ final class DouyinPlayerTextureHooks {
         if (matrix == null) {
             if (!state.coverApplied)
                 diag("skip " + why + " no-buffer tex=" + texW + "x" + texH);
-            else
+            else {
                 diagApply(why, texture, cover, coverScale, "scale-only-no-buffer");
+                DouyinImageCropHooks.coverAroundMediaSlot(texture, why);
+            }
             return;
         }
         texture.setTransform(matrix);
@@ -355,6 +381,80 @@ final class DouyinPlayerTextureHooks {
         state.transformApplied = true;
         diagApply(why, texture, cover, coverScale, (state.coverApplied ? "scale+transform" : "transform")
                 + " sx=" + state.sx + " sy=" + state.sy + " buf=" + buffer[0] + "x" + buffer[1]);
+        DouyinImageCropHooks.coverAroundMediaSlot(texture, why);
+    }
+
+    private static void trackSurface(SurfaceView surface, String why) {
+        SURFACES.add(surface);
+        if (SURFACE_LISTENED.add(surface)) {
+            surface.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                public void onViewAttachedToWindow(View view) {
+                    SURFACES.add((SurfaceView) view);
+                    scheduleSurfaceCrop((SurfaceView) view, "attach");
+                }
+                public void onViewDetachedFromWindow(View view) {
+                    SURFACES.remove((SurfaceView) view);
+                    SURFACE_SCALE.remove((SurfaceView) view);
+                }
+            });
+            surface.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (r - l == or - ol && b - t == ob - ot) return;
+                scheduleSurfaceCrop((SurfaceView) v, "layout");
+            });
+            diag("track-surface " + why + " " + surface.getClass().getSimpleName()
+                    + " " + surface.getWidth() + "x" + surface.getHeight()
+                    + " tracked=" + SURFACES.size());
+        }
+        scheduleSurfaceCrop(surface, why);
+    }
+
+    private static void scheduleSurfaceCrop(SurfaceView surface, String why) {
+        if (!SURFACES.contains(surface) || Boolean.TRUE.equals(CROPPING.get())) return;
+        Runnable task = () -> {
+            if (!SURFACES.contains(surface) || Boolean.TRUE.equals(CROPPING.get())) return;
+            CROPPING.set(Boolean.TRUE);
+            try {
+                applySurfaceCover(surface, why);
+            } finally {
+                CROPPING.set(Boolean.FALSE);
+            }
+        };
+        if (surface.isAttachedToWindow()) surface.post(task);
+        else task.run();
+    }
+
+    private static void applySurfaceCover(SurfaceView surface, String why) {
+        if (!ModuleSettings.douyinVideoCropFillEnabled) {
+            Float prev = SURFACE_SCALE.remove(surface);
+            if (prev != null && prev > 1.02f) {
+                surface.setScaleX(1f);
+                surface.setScaleY(1f);
+            }
+            return;
+        }
+        if (!looksLikeFeed(surface)) return;
+        int w = surface.getWidth();
+        int h = surface.getHeight();
+        if (w < 2 || h < 2) return;
+        int[] cover = coverSize(surface);
+        if (cover == null) return;
+        float coverScale = Math.max(cover[0] / (float) w, cover[1] / (float) h);
+        if (coverScale <= 1.02f) {
+            SURFACE_SCALE.remove(surface);
+            if (surface.getScaleX() != 1f) surface.setScaleX(1f);
+            if (surface.getScaleY() != 1f) surface.setScaleY(1f);
+            return;
+        }
+        unclipParents(surface);
+        surface.setPivotX(w / 2f);
+        surface.setPivotY(h / 2f);
+        if (Math.abs(surface.getScaleX() - coverScale) > 0.01f) surface.setScaleX(coverScale);
+        if (Math.abs(surface.getScaleY() - coverScale) > 0.01f) surface.setScaleY(coverScale);
+        SURFACE_SCALE.put(surface, coverScale);
+        diag("apply-surface " + why + " sv=" + w + "x" + h
+                + " cover=" + cover[0] + "x" + cover[1]
+                + " scale=" + coverScale);
+        DouyinImageCropHooks.coverAroundMediaSlot(surface, why);
     }
 
     /** Cover matrix for a TextureView that already matches the window size. */
@@ -386,9 +486,10 @@ final class DouyinPlayerTextureHooks {
         return matrix;
     }
 
-    private static boolean looksLikeFeed(TextureView texture) {
+    private static boolean looksLikeFeed(View texture) {
         int w = texture.getWidth();
         int h = texture.getHeight();
+        if (w < 2 || h < 2) return true; // wait for layout listener
         if (w < 64 || h < 64) return false;
         View root = texture.getRootView();
         if (root == null || root.getWidth() < 2 || root.getHeight() < 2) return true;
@@ -400,7 +501,7 @@ final class DouyinPlayerTextureHooks {
         if (texture.getScaleY() != 1f) texture.setScaleY(1f);
     }
 
-    private static int[] coverSize(TextureView texture) {
+    private static int[] coverSize(View texture) {
         View root = texture.getRootView();
         if (root != null && root.getWidth() > texture.getWidth() + 2 && root.getHeight() > 2)
             return new int[] {root.getWidth(), root.getHeight()};

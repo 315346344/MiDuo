@@ -4,6 +4,10 @@
 
 Mi Duo 从 **0.1.0-miduo** 起作为独立产品线记录。以下 1.1.x 条目保留自 MIDUO 模板上游历史，便于对照玻璃底栏演进。
 
+## 0.1.42-miduo (43)
+
+- Live 图灯箱：跟踪普通 TextureView/SurfaceView；按媒体槽位放大全屏 ImageView，裁掉两侧烘焙模糊边。
+
 ## 0.1.41-miduo (42)
 
 - 修复 LivePhoto/详情页两侧模糊延伸：窄 TextureView 在 `setScaleX/Y` 后仍强制 cover `setTransform`，不再让抖音 fit 矩阵透出背后模糊条。
