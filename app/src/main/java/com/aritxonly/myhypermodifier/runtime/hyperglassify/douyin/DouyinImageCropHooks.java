@@ -44,7 +44,7 @@ final class DouyinImageCropHooks {
         module.hook(View.class.getDeclaredMethod("setScaleX", float.class))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     Object self = chain.getThisObject();
-                    if (self instanceof View && armed() && !Boolean.TRUE.equals(APPLYING.get())) {
+                    if (self instanceof View && mediaPinArmed() && !Boolean.TRUE.equals(APPLYING.get())) {
                         Float pinned = pinnedScale((View) self);
                         float want = (Float) chain.getArg(0);
                         if (pinned != null && pinned > 1.02f && want < pinned - 0.02f)
@@ -55,7 +55,7 @@ final class DouyinImageCropHooks {
         module.hook(View.class.getDeclaredMethod("setScaleY", float.class))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     Object self = chain.getThisObject();
-                    if (self instanceof View && armed() && !Boolean.TRUE.equals(APPLYING.get())) {
+                    if (self instanceof View && mediaPinArmed() && !Boolean.TRUE.equals(APPLYING.get())) {
                         Float pinned = pinnedScale((View) self);
                         float want = (Float) chain.getArg(0);
                         if (pinned != null && pinned > 1.02f && want < pinned - 0.02f)
@@ -66,7 +66,7 @@ final class DouyinImageCropHooks {
         module.hook(View.class.getDeclaredMethod("setAlpha", float.class))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     Object self = chain.getThisObject();
-                    if (self instanceof ImageView && armed() && !Boolean.TRUE.equals(APPLYING.get()) &&
+                    if (self instanceof ImageView && mediaPinArmed() && !Boolean.TRUE.equals(APPLYING.get()) &&
                             HIDDEN_ALPHA.containsKey(self)) {
                         float want = (Float) chain.getArg(0);
                         if (want > 0.05f) return chain.proceed(new Object[] {0f});
@@ -130,7 +130,7 @@ final class DouyinImageCropHooks {
      * opaque baked-blur ImageView sits on top and still shows side bands.
      */
     static void coverAroundMediaSlot(View media, String why) {
-        if (!armed() || media == null || !media.isAttachedToWindow()) return;
+        if (!mediaPinArmed() || media == null || !media.isAttachedToWindow()) return;
         View root = media.getRootView();
         if (!(root instanceof ViewGroup)) return;
         int[] slot = narrowestMediaSlot(root);
@@ -258,8 +258,16 @@ final class DouyinImageCropHooks {
         }
     }
 
+    /** ImageView center-crop / Live zoom — full crop-fill only. */
     private static boolean armed() {
-        return DouyinPlayerTextureHooks.cropActive();
+        return ModuleSettings.douyinVideoCropFillEnabled && DouyinTargetPolicy.enabled();
+    }
+
+    /** Scale / alpha pins + blur hide shared with「仅裁切四周全缺」. */
+    private static boolean mediaPinArmed() {
+        return DouyinTargetPolicy.enabled()
+                && (ModuleSettings.douyinVideoCropFillEnabled
+                || ModuleSettings.douyinVideoFourSideCropEnabled);
     }
 
     private static void track(ImageView view) {
@@ -304,17 +312,6 @@ final class DouyinImageCropHooks {
             int viewH = view.getHeight();
             if (viewW < 64 || viewH < 64) return;
 
-            // Live Photo lightbox: full-bleed ImageView with baked-in blur sides around a narrower
-            // sharp slot — zoom with the narrowest TextureView/SurfaceView so blur is pushed off.
-            int[] slot = narrowestMediaSlot(view.getRootView());
-            boolean liveFourSide = slot != null && slot[0] < viewW - 8;
-            if (ModuleSettings.douyinVideoFourSideCropEnabled
-                    && !ModuleSettings.douyinVideoCropFillEnabled
-                    && !DouyinPlayerTextureHooks.isFourSideLetterbox(view, false)
-                    && !liveFourSide) {
-                return;
-            }
-
             ImageView.ScaleType type = view.getScaleType();
             if (type != ImageView.ScaleType.CENTER_CROP && type != ImageView.ScaleType.MATRIX) {
                 view.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -322,7 +319,10 @@ final class DouyinImageCropHooks {
                         + viewW + "x" + viewH + " " + view.getClass().getSimpleName());
             }
 
-            if (liveFourSide) {
+            // Live Photo lightbox: full-bleed ImageView with baked-in blur sides around a narrower
+            // sharp slot — zoom with the narrowest TextureView/SurfaceView so blur is pushed off.
+            int[] slot = narrowestMediaSlot(view.getRootView());
+            if (slot != null && slot[0] < viewW - 8) {
                 zoomToSlot(view, slot[0], slot[1], why);
                 if (PINNED_ZOOM.containsKey(view)) return;
             } else {

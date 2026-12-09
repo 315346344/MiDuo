@@ -322,7 +322,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
         HorizontalDivider()
         SwitchRow(
             title = "仅裁切四周全缺",
-            subtitle = "只用裁切铺满同一套逻辑，但只作用于四周都有黑边的视频；其它比例保持原生。与「视频裁切铺满」二选一",
+            subtitle = "从裁切铺满复制的四周黑边 cover 逻辑；其它比例保持原生。与「视频裁切铺满」二选一",
             checked = settings.douyinVideoFourSideCropEnabled,
             onCheckedChange = { enabled ->
                 onUpdate(
