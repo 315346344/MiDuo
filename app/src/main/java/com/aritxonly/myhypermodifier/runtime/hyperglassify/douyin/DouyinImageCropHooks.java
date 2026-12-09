@@ -31,6 +31,9 @@ final class DouyinImageCropHooks {
     private static final Set<ImageView> LISTENED = Collections.newSetFromMap(new WeakHashMap<>());
     private static final Set<View> UNCLIPPED = Collections.newSetFromMap(new WeakHashMap<>());
     private static final WeakHashMap<ImageView, Float> PINNED_ZOOM = new WeakHashMap<>();
+    /** TextureView / SurfaceView cover scales pinned against Douyin resets. */
+    static final WeakHashMap<View, Float> PINNED_MEDIA_SCALE = new WeakHashMap<>();
+    private static final WeakHashMap<ImageView, Float> HIDDEN_ALPHA = new WeakHashMap<>();
     private static final ThreadLocal<Boolean> APPLYING = ThreadLocal.withInitial(() -> Boolean.FALSE);
     private static final AtomicLong LAST_DIAG_MS = new AtomicLong();
 
@@ -41,8 +44,8 @@ final class DouyinImageCropHooks {
         module.hook(View.class.getDeclaredMethod("setScaleX", float.class))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     Object self = chain.getThisObject();
-                    if (self instanceof ImageView && armed() && !Boolean.TRUE.equals(APPLYING.get())) {
-                        Float pinned = PINNED_ZOOM.get(self);
+                    if (self instanceof View && armed() && !Boolean.TRUE.equals(APPLYING.get())) {
+                        Float pinned = pinnedScale((View) self);
                         float want = (Float) chain.getArg(0);
                         if (pinned != null && pinned > 1.02f && want < pinned - 0.02f)
                             return chain.proceed(new Object[] {pinned});
@@ -52,11 +55,21 @@ final class DouyinImageCropHooks {
         module.hook(View.class.getDeclaredMethod("setScaleY", float.class))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     Object self = chain.getThisObject();
-                    if (self instanceof ImageView && armed() && !Boolean.TRUE.equals(APPLYING.get())) {
-                        Float pinned = PINNED_ZOOM.get(self);
+                    if (self instanceof View && armed() && !Boolean.TRUE.equals(APPLYING.get())) {
+                        Float pinned = pinnedScale((View) self);
                         float want = (Float) chain.getArg(0);
                         if (pinned != null && pinned > 1.02f && want < pinned - 0.02f)
                             return chain.proceed(new Object[] {pinned});
+                    }
+                    return chain.proceed();
+                });
+        module.hook(View.class.getDeclaredMethod("setAlpha", float.class))
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
+                    Object self = chain.getThisObject();
+                    if (self instanceof ImageView && armed() && !Boolean.TRUE.equals(APPLYING.get()) &&
+                            HIDDEN_ALPHA.containsKey(self)) {
+                        float want = (Float) chain.getArg(0);
+                        if (want > 0.05f) return chain.proceed(new Object[] {0f});
                     }
                     return chain.proceed();
                 });
@@ -103,10 +116,18 @@ final class DouyinImageCropHooks {
         Log.w(TAG, "image crop hooks installed");
     }
 
+    private static Float pinnedScale(View view) {
+        Float media = PINNED_MEDIA_SCALE.get(view);
+        if (media != null) return media;
+        if (view instanceof ImageView) return PINNED_ZOOM.get(view);
+        return null;
+    }
+
     /**
      * Live Photo pages keep a full-bleed ImageView (sharp + baked blur) above a narrower
-     * TextureView/SurfaceView. Zoom using the <b>narrowest</b> media slot (SurfaceView is often
-     * tighter than TextureView); otherwise residual blur bands remain.
+     * TextureView/SurfaceView. Zoom using the <b>narrowest</b> media slot, and hide the
+     * full-bleed blur layers once the media view itself is scaled to cover — otherwise the
+     * opaque baked-blur ImageView sits on top and still shows side bands.
      */
     static void coverAroundMediaSlot(View media, String why) {
         if (!armed() || media == null || !media.isAttachedToWindow()) return;
@@ -121,9 +142,13 @@ final class DouyinImageCropHooks {
         }
         int slotW = slot[0];
         int slotH = slot[1];
+        boolean mediaCovers = media.getScaleX() > 1.05f ||
+                (media.getWidth() >= root.getWidth() - 4 && media.getHeight() >= root.getHeight() - 4);
         ArrayDeque<View> queue = new ArrayDeque<>();
         queue.add(root);
         int visited = 0;
+        int zoomed = 0;
+        int hidden = 0;
         while (!queue.isEmpty() && visited < 500) {
             View node = queue.removeFirst();
             visited++;
@@ -135,6 +160,10 @@ final class DouyinImageCropHooks {
                         (long) w * h >= (long) root.getWidth() * root.getHeight() / 6L) {
                     track(image);
                     zoomToSlot(image, slotW, slotH, why + "-around");
+                    zoomed++;
+                    // When TextureView/SurfaceView already covers the window, hide opaque blur
+                    // backdrops that would otherwise paint over the cropped media.
+                    if (mediaCovers && hideBlurBackdrop(image)) hidden++;
                 }
             }
             if (node instanceof ViewGroup) {
@@ -144,6 +173,30 @@ final class DouyinImageCropHooks {
                     if (child != null) queue.add(child);
                 }
             }
+        }
+        if (zoomed > 0 || hidden > 0)
+            diag("image " + why + " slot=" + slotW + "x" + slotH
+                    + " zoomed=" + zoomed + " hidden=" + hidden
+                    + " mediaScale=" + media.getScaleX());
+    }
+
+    private static boolean hideBlurBackdrop(ImageView image) {
+        if (HIDDEN_ALPHA.containsKey(image)) {
+            if (image.getAlpha() > 0.05f) image.setAlpha(0f);
+            return true;
+        }
+        // Keep small chrome / avatar ImageViews; only full-bleed photo layers.
+        View root = image.getRootView();
+        if (root == null || image.getWidth() < root.getWidth() - 8) return false;
+        HIDDEN_ALPHA.put(image, image.getAlpha() <= 0f ? 1f : image.getAlpha());
+        image.setAlpha(0f);
+        return true;
+    }
+
+    static void restoreHiddenBackdrops() {
+        for (ImageView image : new java.util.ArrayList<>(HIDDEN_ALPHA.keySet())) {
+            Float alpha = HIDDEN_ALPHA.remove(image);
+            if (image != null && alpha != null) image.setAlpha(alpha);
         }
     }
 
@@ -219,8 +272,11 @@ final class DouyinImageCropHooks {
                 schedule((ImageView) v, "attach");
             }
             public void onViewDetachedFromWindow(View v) {
-                IMAGES.remove((ImageView) v);
-                PINNED_ZOOM.remove((ImageView) v);
+                ImageView image = (ImageView) v;
+                IMAGES.remove(image);
+                PINNED_ZOOM.remove(image);
+                Float alpha = HIDDEN_ALPHA.remove(image);
+                if (alpha != null) image.setAlpha(alpha);
             }
         });
         view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {

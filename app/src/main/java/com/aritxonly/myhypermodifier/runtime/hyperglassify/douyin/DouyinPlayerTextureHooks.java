@@ -234,6 +234,7 @@ final class DouyinPlayerTextureHooks {
                 public void onViewDetachedFromWindow(View view) {
                     TEXTURES.remove((TextureView) view);
                     STATE.remove((TextureView) view);
+                    DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(view);
                 }
             });
             texture.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -310,6 +311,8 @@ final class DouyinPlayerTextureHooks {
 
     private static void applyCenterCrop(TextureView texture, String why, boolean force) {
         if (!ModuleSettings.douyinVideoCropFillEnabled) {
+            DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(texture);
+            DouyinImageCropHooks.restoreHiddenBackdrops();
             resetCoverScale(texture);
             STATE.remove(texture);
             return;
@@ -349,10 +352,12 @@ final class DouyinPlayerTextureHooks {
             }
             texture.setPivotX(texW / 2f);
             texture.setPivotY(texH / 2f);
+            DouyinImageCropHooks.PINNED_MEDIA_SCALE.put(texture, coverScale);
             if (Math.abs(texture.getScaleX() - coverScale) > 0.01f) texture.setScaleX(coverScale);
             if (Math.abs(texture.getScaleY() - coverScale) > 0.01f) texture.setScaleY(coverScale);
             state.coverApplied = true;
         } else {
+            DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(texture);
             if (texture.getScaleX() != 1f) texture.setScaleX(1f);
             if (texture.getScaleY() != 1f) texture.setScaleY(1f);
             state.coverApplied = false;
@@ -395,6 +400,7 @@ final class DouyinPlayerTextureHooks {
                 public void onViewDetachedFromWindow(View view) {
                     SURFACES.remove((SurfaceView) view);
                     SURFACE_SCALE.remove((SurfaceView) view);
+                    DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(view);
                 }
             });
             surface.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -448,6 +454,7 @@ final class DouyinPlayerTextureHooks {
         unclipParents(surface);
         surface.setPivotX(w / 2f);
         surface.setPivotY(h / 2f);
+        DouyinImageCropHooks.PINNED_MEDIA_SCALE.put(surface, coverScale);
         if (Math.abs(surface.getScaleX() - coverScale) > 0.01f) surface.setScaleX(coverScale);
         if (Math.abs(surface.getScaleY() - coverScale) > 0.01f) surface.setScaleY(coverScale);
         SURFACE_SCALE.put(surface, coverScale);
