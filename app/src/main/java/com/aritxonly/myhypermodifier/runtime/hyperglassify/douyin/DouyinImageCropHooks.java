@@ -338,6 +338,14 @@ final class DouyinImageCropHooks {
                 if (view.getScaleY() != 1f) view.setScaleY(1f);
                 return;
             }
+            // Same landscape 18% cap as video crop-fill (four-side-only does not use ImageView path).
+            if (!DouyinPlayerTextureHooks.landscapeCoverAllowed(cover[0], cover[1], viewW, viewH)) {
+                if (view.getScaleX() != 1f) view.setScaleX(1f);
+                if (view.getScaleY() != 1f) view.setScaleY(1f);
+                diag("image " + why + " landscape-cap skip view=" + viewW + "x" + viewH
+                        + " cover=" + cover[0] + "x" + cover[1]);
+                return;
+            }
             unclipParents(view);
             view.setPivotX(viewW / 2f);
             view.setPivotY(viewH / 2f);

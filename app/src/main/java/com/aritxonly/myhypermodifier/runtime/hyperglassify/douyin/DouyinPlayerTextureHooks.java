@@ -26,9 +26,15 @@ import io.github.libxposed.api.XposedModule;
  *   <li>Full-size TextureView with in-view letterbox (fit matrix) → replace Douyin's
  *       {@code setTransform} with a cover matrix when buffer size is known.</li>
  * </ul>
+ *
+ * <p>Landscape (letterbox) cover is capped: if fit→cover would crop more than
+ * {@link #MAX_LANDSCAPE_CROP} of the content, keep native letterbox. Portrait pillarbox
+ * stays unlimited.「仅裁切四周全缺」does not use this cap.
  */
 final class DouyinPlayerTextureHooks {
     private static final String TAG = "MiDuo-Crop";
+    /** Max fraction cropped on the overflowing axis for landscape cover (18%). */
+    static final float MAX_LANDSCAPE_CROP = 0.18f;
     private static final ThreadLocal<Integer> FEED = ThreadLocal.withInitial(() -> 0);
     private static boolean reported;
     private static final Set<TextureView> TEXTURES = Collections.newSetFromMap(new WeakHashMap<>());
@@ -86,7 +92,8 @@ final class DouyinPlayerTextureHooks {
                             Boolean.TRUE.equals(CROPPING.get())) {
                         return chain.proceed();
                     }
-                    // Always prefer cover over Douyin's fit — including after view-scale, otherwise
+                    if (!bufferCoverAllowed(texture)) return chain.proceed();
+                    // Prefer cover over Douyin's fit — including after view-scale, otherwise
                     // transparent letterbox inside the TextureView shows the blur side panels.
                     Matrix cover = coverTransform(texture);
                     if (cover == null) return chain.proceed();
@@ -354,8 +361,10 @@ final class DouyinPlayerTextureHooks {
         state.coverH = coverH;
         state.coverScale = coverScale;
 
-        // Case A: TextureView narrower than the window — scale the view to cover.
-        if (coverScale > 1.02f) {
+        // Case A: scale view to cover window — portrait unlimited; landscape capped at 18% crop.
+        boolean allowViewCover = cover != null && coverScale > 1.02f
+                && landscapeCoverAllowed(coverW, coverH, texW, texH);
+        if (allowViewCover) {
             if (!state.unclipped) {
                 unclipParents(texture);
                 state.unclipped = true;
@@ -367,14 +376,28 @@ final class DouyinPlayerTextureHooks {
             if (Math.abs(texture.getScaleY() - coverScale) > 0.01f) texture.setScaleY(coverScale);
             state.coverApplied = true;
         } else {
+            if (cover != null && coverScale > 1.02f) {
+                diag("skip " + why + " landscape-cap view tex=" + texW + "x" + texH
+                        + " cover=" + coverW + "x" + coverH
+                        + " crop=" + cropFraction(coverW / (float) texW, coverH / (float) texH));
+            }
             DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(texture);
             if (texture.getScaleX() != 1f) texture.setScaleX(1f);
             if (texture.getScaleY() != 1f) texture.setScaleY(1f);
             state.coverApplied = false;
         }
 
-        // Always cover inside the TextureView too. Scale alone leaves Douyin's fit matrix, so
-        // transparent side bands show the blur backdrop (looks like uncropped grey/blur edges).
+        // In-view cover transform — same landscape cap (buffer vs TextureView).
+        if (!bufferCoverAllowed(texture)) {
+            state.transformApplied = false;
+            if (!state.coverApplied)
+                diag("skip " + why + " landscape-cap buffer tex=" + texW + "x" + texH);
+            else {
+                diagApply(why, texture, cover, coverScale, "scale-only-buffer-capped");
+                DouyinImageCropHooks.coverAroundMediaSlot(texture, why);
+            }
+            return;
+        }
         Matrix matrix = coverTransform(texture);
         if (matrix == null) {
             if (!state.coverApplied)
@@ -466,6 +489,16 @@ final class DouyinPlayerTextureHooks {
             if (surface.getScaleY() != 1f) surface.setScaleY(1f);
             return;
         }
+        if (!landscapeCoverAllowed(cover[0], cover[1], w, h)) {
+            SURFACE_SCALE.remove(surface);
+            DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(surface);
+            if (surface.getScaleX() != 1f) surface.setScaleX(1f);
+            if (surface.getScaleY() != 1f) surface.setScaleY(1f);
+            diag("skip-surface " + why + " landscape-cap sv=" + w + "x" + h
+                    + " cover=" + cover[0] + "x" + cover[1]
+                    + " crop=" + cropFraction(cover[0] / (float) w, cover[1] / (float) h));
+            return;
+        }
         unclipParents(surface);
         surface.setPivotX(w / 2f);
         surface.setPivotY(h / 2f);
@@ -477,6 +510,34 @@ final class DouyinPlayerTextureHooks {
                 + " cover=" + cover[0] + "x" + cover[1]
                 + " scale=" + coverScale);
         DouyinImageCropHooks.coverAroundMediaSlot(surface, why);
+    }
+
+    /**
+     * Portrait relative to target (pillarbox cover) → always allow.
+     * Landscape relative (letterbox cover) → allow only if cropped fraction ≤ {@link #MAX_LANDSCAPE_CROP}.
+     */
+    static boolean landscapeCoverAllowed(float targetW, float targetH, float contentW, float contentH) {
+        if (contentW < 2f || contentH < 2f || targetW < 2f || targetH < 2f) return true;
+        float widthRatio = targetW / contentW;
+        float heightRatio = targetH / contentH;
+        if (widthRatio >= heightRatio) return true;
+        return cropFraction(widthRatio, heightRatio) <= MAX_LANDSCAPE_CROP;
+    }
+
+    static float cropFraction(float widthRatio, float heightRatio) {
+        float cover = Math.max(widthRatio, heightRatio);
+        float fit = Math.min(widthRatio, heightRatio);
+        if (cover < 1e-6f) return 0f;
+        return 1f - fit / cover;
+    }
+
+    private static boolean bufferCoverAllowed(TextureView texture) {
+        int texW = texture.getWidth();
+        int texH = texture.getHeight();
+        if (texW < 2 || texH < 2) return true;
+        int[] buffer = bufferSize(texture.getSurfaceTexture());
+        if (buffer == null) return true;
+        return landscapeCoverAllowed(texW, texH, buffer[0], buffer[1]);
     }
 
     /** Cover matrix for a TextureView that already matches the window size. */
