@@ -4,6 +4,10 @@
 
 Mi Duo 从 **0.1.0-miduo** 起作为独立产品线记录。以下 1.1.x 条目保留自 MIDUO 模板上游历史，便于对照玻璃底栏演进。
 
+## 0.1.40-miduo (41)
+
+- 「视频裁切铺满」覆盖图片/动图预览：强制 ImageView center-crop，视图小于窗口时再 scale 铺满（详情页四周灰边）。
+
 ## 0.1.39-miduo (40)
 
 - 补裁「TextureView 已铺满、黑边在 fit 矩阵里」的片子（详情页/动图等）：钩住 `setTransform` 改成 cover；尺寸变化或 buffer 到位后重算，避免只修旧 scale。

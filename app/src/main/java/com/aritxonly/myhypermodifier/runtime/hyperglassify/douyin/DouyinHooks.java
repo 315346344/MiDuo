@@ -73,6 +73,8 @@ final class DouyinHooks {
             // Floating dock immersion is gone; do not install WindowGuard leftovers.
             try { DouyinPlayerTextureHooks.install(module, loader); }
             catch (Throwable error) { module.log(Log.WARN, "MyHyperModifier", "Douyin player texture unavailable", error); }
+            try { DouyinImageCropHooks.install(module); }
+            catch (Throwable error) { module.log(Log.WARN, "MyHyperModifier", "Douyin image crop unavailable", error); }
             Class<?> space = Class.forName("com.ss.android.ugc.aweme.feed.ui.bottom.BottomSpace", false, loader);
             for (java.lang.reflect.Constructor<?> constructor : space.getDeclaredConstructors()) {
                 module.hook(constructor).setId("douyin-feed-space-" + constructor.getParameterCount())
