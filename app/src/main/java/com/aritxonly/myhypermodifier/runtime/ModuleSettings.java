@@ -62,9 +62,7 @@ final class ModuleSettings {
     static volatile boolean douyinPinchClearEnabled = false;
     static volatile boolean douyinCollapseDanmakuEnabled = false;
     static volatile boolean douyinVideoCropFillEnabled = false;
-    /** Adjust video layout position. Mutually exclusive with crop-fill / four-side-only. */
-    static volatile boolean douyinVideoPositionOptimizeEnabled = false;
-    /** Only fix four-side letterbox. Mutually exclusive with crop-fill / position optimize. */
+    /** Only crop-fill four-side letterbox. Mutually exclusive with full crop-fill. */
     static volatile boolean douyinVideoFourSideCropEnabled = false;
     static volatile boolean douyinHideStatusBar = false;
     /** Hide status bar only while Douyin / module clean mode is active. */
@@ -288,14 +286,10 @@ final class ModuleSettings {
                     && !douyinIdleAutoHideEnabled;
             douyinCollapseDanmakuEnabled = values.getBoolean("douyin_collapse_danmaku_enabled", false);
             douyinVideoCropFillEnabled = values.getBoolean("douyin_video_crop_fill_enabled", false);
-            // Prefer crop-fill > position > four-side if several were somehow left on.
-            douyinVideoPositionOptimizeEnabled =
-                    values.getBoolean("douyin_video_position_optimize_enabled", false)
-                            && !douyinVideoCropFillEnabled;
+            // Prefer full crop-fill if both were somehow left on.
             douyinVideoFourSideCropEnabled =
                     values.getBoolean("douyin_video_four_side_crop_enabled", false)
-                            && !douyinVideoCropFillEnabled
-                            && !douyinVideoPositionOptimizeEnabled;
+                            && !douyinVideoCropFillEnabled;
             douyinHideStatusBar = values.getBoolean("douyin_hide_status_bar", false);
             douyinHideStatusBarOnClear = values.getBoolean("douyin_hide_status_bar_on_clear", false);
             douyinDockWidthFraction = values.getFloat("douyin_dock_width_fraction", 1f);

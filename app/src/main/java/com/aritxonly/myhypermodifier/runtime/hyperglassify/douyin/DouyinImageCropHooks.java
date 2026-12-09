@@ -259,7 +259,7 @@ final class DouyinImageCropHooks {
     }
 
     private static boolean armed() {
-        return ModuleSettings.douyinVideoCropFillEnabled && DouyinTargetPolicy.enabled();
+        return DouyinPlayerTextureHooks.cropActive();
     }
 
     private static void track(ImageView view) {
@@ -304,6 +304,17 @@ final class DouyinImageCropHooks {
             int viewH = view.getHeight();
             if (viewW < 64 || viewH < 64) return;
 
+            // Live Photo lightbox: full-bleed ImageView with baked-in blur sides around a narrower
+            // sharp slot — zoom with the narrowest TextureView/SurfaceView so blur is pushed off.
+            int[] slot = narrowestMediaSlot(view.getRootView());
+            boolean liveFourSide = slot != null && slot[0] < viewW - 8;
+            if (ModuleSettings.douyinVideoFourSideCropEnabled
+                    && !ModuleSettings.douyinVideoCropFillEnabled
+                    && !DouyinPlayerTextureHooks.isFourSideLetterbox(view, false)
+                    && !liveFourSide) {
+                return;
+            }
+
             ImageView.ScaleType type = view.getScaleType();
             if (type != ImageView.ScaleType.CENTER_CROP && type != ImageView.ScaleType.MATRIX) {
                 view.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -311,10 +322,7 @@ final class DouyinImageCropHooks {
                         + viewW + "x" + viewH + " " + view.getClass().getSimpleName());
             }
 
-            // Live Photo lightbox: full-bleed ImageView with baked-in blur sides around a narrower
-            // sharp slot — zoom with the narrowest TextureView/SurfaceView so blur is pushed off.
-            int[] slot = narrowestMediaSlot(view.getRootView());
-            if (slot != null && slot[0] < viewW - 8) {
+            if (liveFourSide) {
                 zoomToSlot(view, slot[0], slot[1], why);
                 if (PINNED_ZOOM.containsKey(view)) return;
             } else {

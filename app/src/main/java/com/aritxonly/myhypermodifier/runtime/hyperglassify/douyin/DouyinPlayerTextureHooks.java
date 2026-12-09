@@ -20,7 +20,8 @@ import io.github.libxposed.api.XposedModule;
 /**
  * Feed / detail TextureView center-crop fill.
  *
- * <p>Two cases:
+ * <p>Armed by full「视频裁切铺满」or「仅裁切四周全缺」(same cover path, gated to four-side
+ * letterbox only):
  * <ul>
  *   <li>Narrow TextureView on a wide fold panel → {@code setScaleX/Y} against the window.</li>
  *   <li>Full-size TextureView with in-view letterbox (fit matrix) → replace Douyin's
@@ -62,6 +63,54 @@ final class DouyinPlayerTextureHooks {
         boolean transformApplied;
     }
 
+    /** Full crop-fill or four-side-only mode (and Douyin scope enabled). */
+    static boolean cropActive() {
+        return (ModuleSettings.douyinVideoCropFillEnabled
+                || ModuleSettings.douyinVideoFourSideCropEnabled)
+                && DouyinTargetPolicy.enabled();
+    }
+
+    /**
+     * Four-side letterbox: outer margins on both axes, or one outer margin plus inner
+     * buffer letterbox (e.g. narrow full-height slot with T/B fit bars).
+     */
+    static boolean isFourSideLetterbox(View media, boolean innerLetterbox) {
+        int w = media.getWidth();
+        int h = media.getHeight();
+        if (w < 2 || h < 2) return false;
+        View root = media.getRootView();
+        if (root == null || root.getWidth() < 2 || root.getHeight() < 2) return false;
+        boolean outerW = w < root.getWidth() - 8;
+        boolean outerH = h < root.getHeight() - 8;
+        if (outerW && outerH) return true;
+        return (outerW || outerH) && innerLetterbox;
+    }
+
+    static boolean shouldApplyCrop(View media, boolean innerLetterbox) {
+        if (!cropActive()) return false;
+        if (ModuleSettings.douyinVideoCropFillEnabled) return true;
+        return isFourSideLetterbox(media, innerLetterbox);
+    }
+
+    private static boolean hasInnerLetterbox(TextureView texture) {
+        int texW = texture.getWidth();
+        int texH = texture.getHeight();
+        if (texW < 2 || texH < 2) return false;
+        int[] buffer = bufferSize(texture.getSurfaceTexture());
+        if (buffer == null) return false;
+        float scale = Math.max(texW / (float) buffer[0], texH / (float) buffer[1]);
+        float sx = buffer[0] * scale / texW;
+        float sy = buffer[1] * scale / texH;
+        return Math.abs(sx - 1f) >= 0.02f || Math.abs(sy - 1f) >= 0.02f;
+    }
+
+    private static void clearCrop(TextureView texture) {
+        DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(texture);
+        DouyinImageCropHooks.restoreHiddenBackdrops();
+        resetCoverScale(texture);
+        STATE.remove(texture);
+    }
+
     static void install(XposedModule module, ClassLoader loader) throws ReflectiveOperationException {
         module.hook(TextureView.class.getDeclaredMethod("updateLayer"))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
@@ -82,10 +131,12 @@ final class DouyinPlayerTextureHooks {
         module.hook(TextureView.class.getDeclaredMethod("setTransform", Matrix.class))
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(chain -> {
                     TextureView texture = (TextureView) chain.getThisObject();
-                    if (!ModuleSettings.douyinVideoCropFillEnabled || !TEXTURES.contains(texture) ||
+                    if (!cropActive() || !TEXTURES.contains(texture) ||
                             Boolean.TRUE.equals(CROPPING.get())) {
                         return chain.proceed();
                     }
+                    boolean inner = hasInnerLetterbox(texture);
+                    if (!shouldApplyCrop(texture, inner)) return chain.proceed();
                     // Always prefer cover over Douyin's fit — including after view-scale, otherwise
                     // transparent letterbox inside the TextureView shows the blur side panels.
                     Matrix cover = coverTransform(texture);
@@ -181,7 +232,8 @@ final class DouyinPlayerTextureHooks {
             Log.w(TAG, "factory not found; KeepSurface tracking only");
         }
         Log.w(TAG, "hooks installed factory=" + factoryName
-                + " cropEnabled=" + ModuleSettings.douyinVideoCropFillEnabled);
+                + " cropFill=" + ModuleSettings.douyinVideoCropFillEnabled
+                + " fourSide=" + ModuleSettings.douyinVideoFourSideCropEnabled);
     }
 
     private static Object withFeedDepth(XposedInterface.Chain chain) throws Throwable {
@@ -268,12 +320,15 @@ final class DouyinPlayerTextureHooks {
     }
 
     private static void repairIfDrifted(TextureView texture) {
-        if (!ModuleSettings.douyinVideoCropFillEnabled) {
+        if (!cropActive()) {
             CropState state = STATE.get(texture);
             if (state != null && (state.coverApplied || state.transformApplied)) {
-                resetCoverScale(texture);
-                STATE.remove(texture);
+                clearCrop(texture);
             }
+            return;
+        }
+        if (!shouldApplyCrop(texture, hasInnerLetterbox(texture))) {
+            clearCrop(texture);
             return;
         }
         CropState state = STATE.get(texture);
@@ -314,17 +369,20 @@ final class DouyinPlayerTextureHooks {
     }
 
     private static void applyCenterCrop(TextureView texture, String why, boolean force) {
-        if (!ModuleSettings.douyinVideoCropFillEnabled) {
-            DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(texture);
-            DouyinImageCropHooks.restoreHiddenBackdrops();
-            resetCoverScale(texture);
-            STATE.remove(texture);
+        if (!cropActive()) {
+            clearCrop(texture);
             return;
         }
         if (!looksLikeFeed(texture)) return;
         int texW = texture.getWidth();
         int texH = texture.getHeight();
         if (texW < 2 || texH < 2) return;
+        boolean inner = hasInnerLetterbox(texture);
+        if (!shouldApplyCrop(texture, inner)) {
+            clearCrop(texture);
+            diag("skip " + why + " four-side-gate tex=" + texW + "x" + texH + " inner=" + inner);
+            return;
+        }
 
         int[] cover = coverSize(texture);
         float coverScale = 0f;
@@ -437,9 +495,13 @@ final class DouyinPlayerTextureHooks {
     }
 
     private static void applySurfaceCover(SurfaceView surface, String why) {
-        if (!ModuleSettings.douyinVideoCropFillEnabled) {
+        if (!cropActive()) {
             Float prev = SURFACE_SCALE.remove(surface);
+            DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(surface);
             if (prev != null && prev > 1.02f) {
+                surface.setScaleX(1f);
+                surface.setScaleY(1f);
+            } else if (surface.getScaleX() != 1f || surface.getScaleY() != 1f) {
                 surface.setScaleX(1f);
                 surface.setScaleY(1f);
             }
@@ -449,6 +511,15 @@ final class DouyinPlayerTextureHooks {
         int w = surface.getWidth();
         int h = surface.getHeight();
         if (w < 2 || h < 2) return;
+        // SurfaceView has no buffer transform; four-side = both axes undersized vs window.
+        if (!shouldApplyCrop(surface, false)) {
+            SURFACE_SCALE.remove(surface);
+            DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(surface);
+            if (surface.getScaleX() != 1f) surface.setScaleX(1f);
+            if (surface.getScaleY() != 1f) surface.setScaleY(1f);
+            diag("skip-surface " + why + " four-side-gate sv=" + w + "x" + h);
+            return;
+        }
         int[] cover = coverSize(surface);
         if (cover == null) return;
         float coverScale = Math.max(cover[0] / (float) w, cover[1] / (float) h);
@@ -590,7 +661,8 @@ final class DouyinPlayerTextureHooks {
                 + " cover=" + (cover == null ? "-" : cover[0] + "x" + cover[1])
                 + " scaleX=" + texture.getScaleX() + " want=" + coverScale
                 + " " + detail
-                + " enabled=" + ModuleSettings.douyinVideoCropFillEnabled
+                + " cropFill=" + ModuleSettings.douyinVideoCropFillEnabled
+                + " fourSide=" + ModuleSettings.douyinVideoFourSideCropEnabled
                 + " tracked=" + TEXTURES.size());
     }
 

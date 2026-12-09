@@ -307,31 +307,12 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
         HorizontalDivider()
         SwitchRow(
             title = "视频裁切铺满",
-            subtitle = "视频/图片/动图居中裁切铺满，去掉四周留边。与另两项视频显示三选一",
+            subtitle = "视频/图片/动图居中裁切铺满，去掉四周留边。与「仅裁切四周全缺」二选一",
             checked = settings.douyinVideoCropFillEnabled,
             onCheckedChange = { enabled ->
                 onUpdate(
                     settings.copy(
                         douyinVideoCropFillEnabled = enabled,
-                        douyinVideoPositionOptimizeEnabled =
-                            if (enabled) false else settings.douyinVideoPositionOptimizeEnabled,
-                        douyinVideoFourSideCropEnabled =
-                            if (enabled) false else settings.douyinVideoFourSideCropEnabled,
-                    ),
-                )
-            },
-        )
-        HorizontalDivider()
-        SwitchRow(
-            title = "视频位置优化",
-            subtitle = "竖屏左右留边改为左对齐；四周黑边先放大到贴边再按竖/横处理。与另两项视频显示三选一",
-            checked = settings.douyinVideoPositionOptimizeEnabled,
-            onCheckedChange = { enabled ->
-                onUpdate(
-                    settings.copy(
-                        douyinVideoPositionOptimizeEnabled = enabled,
-                        douyinVideoCropFillEnabled =
-                            if (enabled) false else settings.douyinVideoCropFillEnabled,
                         douyinVideoFourSideCropEnabled =
                             if (enabled) false else settings.douyinVideoFourSideCropEnabled,
                     ),
@@ -341,7 +322,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
         HorizontalDivider()
         SwitchRow(
             title = "仅裁切四周全缺",
-            subtitle = "只处理四周都有黑边：槽内 cover 铺满，双轴都小于屏幕再等比放大到贴边；其它比例保持原生。与另两项三选一",
+            subtitle = "只用裁切铺满同一套逻辑，但只作用于四周都有黑边的视频；其它比例保持原生。与「视频裁切铺满」二选一",
             checked = settings.douyinVideoFourSideCropEnabled,
             onCheckedChange = { enabled ->
                 onUpdate(
@@ -349,8 +330,6 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
                         douyinVideoFourSideCropEnabled = enabled,
                         douyinVideoCropFillEnabled =
                             if (enabled) false else settings.douyinVideoCropFillEnabled,
-                        douyinVideoPositionOptimizeEnabled =
-                            if (enabled) false else settings.douyinVideoPositionOptimizeEnabled,
                     ),
                 )
             },
@@ -370,7 +349,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
             onCheckedChange = { onUpdate(settings.copy(douyinHideStatusBarOnClearEnabled = it)) },
         )
     }
-    Hint("改完后重启抖音。「三秒自动清屏」与「连续清屏」二选一；「视频裁切铺满」「视频位置优化」「仅裁切四周全缺」三选一。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图，原生清屏连播时由抖音自己处理。")
+    Hint("改完后重启抖音。「三秒自动清屏」与「连续清屏」二选一；「视频裁切铺满」与「仅裁切四周全缺」二选一。弹幕收起只认类名里带 Danmaku 或 Barrage 的视图，原生清屏连播时由抖音自己处理。")
 }
 
 @Composable
