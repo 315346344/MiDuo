@@ -4,6 +4,10 @@
 
 Mi Duo 从 **0.1.0-miduo** 起作为独立产品线记录。以下 1.1.x 条目保留自 MIDUO 模板上游历史，便于对照玻璃底栏演进。
 
+## 0.1.43-miduo (44)
+
+- Live 图按最窄媒体槽（SurfaceView≈892）放大全屏图并钉住 scale，避免按 TextureView 963 放大后两侧仍留模糊带。
+
 ## 0.1.42-miduo (43)
 
 - Live 图灯箱：跟踪普通 TextureView/SurfaceView；按媒体槽位放大全屏 ImageView，裁掉两侧烘焙模糊边。
