@@ -232,9 +232,13 @@ final class DouyinPlayerTextureHooks {
                     scheduleCrop((TextureView) view, "attach");
                 }
                 public void onViewDetachedFromWindow(View view) {
-                    TEXTURES.remove((TextureView) view);
-                    STATE.remove((TextureView) view);
-                    DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(view);
+                    TextureView texture = (TextureView) view;
+                    TEXTURES.remove(texture);
+                    STATE.remove(texture);
+                    DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(texture);
+                    // Recycled feed items must start at identity or the next page inherits cover scale.
+                    if (texture.getScaleX() != 1f) texture.setScaleX(1f);
+                    if (texture.getScaleY() != 1f) texture.setScaleY(1f);
                 }
             });
             texture.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -398,9 +402,12 @@ final class DouyinPlayerTextureHooks {
                     scheduleSurfaceCrop((SurfaceView) view, "attach");
                 }
                 public void onViewDetachedFromWindow(View view) {
-                    SURFACES.remove((SurfaceView) view);
-                    SURFACE_SCALE.remove((SurfaceView) view);
-                    DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(view);
+                    SurfaceView surface = (SurfaceView) view;
+                    SURFACES.remove(surface);
+                    SURFACE_SCALE.remove(surface);
+                    DouyinImageCropHooks.PINNED_MEDIA_SCALE.remove(surface);
+                    if (surface.getScaleX() != 1f) surface.setScaleX(1f);
+                    if (surface.getScaleY() != 1f) surface.setScaleY(1f);
                 }
             });
             surface.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -530,10 +537,16 @@ final class DouyinPlayerTextureHooks {
         return null;
     }
 
+    /**
+     * Only unclip the nearest video frame containers. Walking into ViewPager/RecyclerView and
+     * disabling clip lets neighbouring pages' scaled TextureViews bleed during swipe (brief
+     * misaligned double-frame).
+     */
     private static void unclipParents(View texture) {
         Object parent = texture.getParent();
         View node = parent instanceof View ? (View) parent : null;
-        for (int i = 0; node != null && i < 8; i++) {
+        for (int i = 0; node != null && i < 2; i++) {
+            if (isFeedPager(node)) break;
             if (node instanceof ViewGroup && UNCLIPPED.add(node)) {
                 ViewGroup group = (ViewGroup) node;
                 if (group.getClipChildren()) group.setClipChildren(false);
@@ -542,6 +555,12 @@ final class DouyinPlayerTextureHooks {
             Object next = node.getParent();
             node = next instanceof View ? (View) next : null;
         }
+    }
+
+    private static boolean isFeedPager(View node) {
+        String name = node.getClass().getName();
+        return name.contains("ViewPager") || name.contains("RecyclerView") ||
+                name.contains("ViewPager2") || name.contains("DmtViewPager");
     }
 
     private static int[] bufferSize(SurfaceTexture surface) {

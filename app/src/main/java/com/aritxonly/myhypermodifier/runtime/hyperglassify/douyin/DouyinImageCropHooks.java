@@ -379,7 +379,11 @@ final class DouyinImageCropHooks {
     private static void unclipParents(View view) {
         Object parent = view.getParent();
         View node = parent instanceof View ? (View) parent : null;
-        for (int i = 0; node != null && i < 8; i++) {
+        // Keep ViewPager/RecyclerView clipping so swipe transitions don't bleed scaled layers.
+        for (int i = 0; node != null && i < 2; i++) {
+            String name = node.getClass().getName();
+            if (name.contains("ViewPager") || name.contains("RecyclerView") ||
+                    name.contains("ViewPager2") || name.contains("DmtViewPager")) break;
             if (node instanceof ViewGroup && UNCLIPPED.add(node)) {
                 ViewGroup group = (ViewGroup) node;
                 if (group.getClipChildren()) group.setClipChildren(false);

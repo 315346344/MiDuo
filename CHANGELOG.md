@@ -4,6 +4,10 @@
 
 Mi Duo 从 **0.1.0-miduo** 起作为独立产品线记录。以下 1.1.x 条目保留自 MIDUO 模板上游历史，便于对照玻璃底栏演进。
 
+## 0.1.45-miduo (46)
+
+- 修复切视频短暂错位：不再向上关闭 ViewPager/列表的 clip；回收时重置 TextureView/SurfaceView scale，避免邻页放大层渗入。
+
 ## 0.1.44-miduo (45)
 
 - Live/动图：钉住 TextureView/SurfaceView 的 cover scale；媒体铺满后隐藏全屏模糊底图，避免不透明烘焙模糊层盖住裁切结果。
