@@ -322,7 +322,7 @@ private fun DouyinPage(settings: ModifierSettings, onUpdate: (ModifierSettings) 
         HorizontalDivider()
         SwitchRow(
             title = "视频位置优化",
-            subtitle = "调整视频画面位置（功能稍后接入）。与「视频裁切铺满」二选一",
+            subtitle = "竖屏左右留边改为左对齐；四周黑边先放大到贴边再按竖/横处理。与「视频裁切铺满」二选一",
             checked = settings.douyinVideoPositionOptimizeEnabled,
             onCheckedChange = { enabled ->
                 onUpdate(
