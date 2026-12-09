@@ -18,12 +18,14 @@ import io.github.libxposed.api.XposedInterface;
 import io.github.libxposed.api.XposedModule;
 
 /**
- * 「视频位置优化」(mutually exclusive with crop-fill):
+ * Shared hooks for 「视频位置优化」and 「仅裁切四周全缺」(mutually exclusive with each other and
+ * crop-fill):
  * <ul>
- *   <li>Four-side letterbox: fill the player slot first (cover transform / grow view until one
- *       screen axis is touched), so the result classifies as portrait or landscape.</li>
- *   <li>Portrait (left/right margins): left-align the player, leave empty space on the right.</li>
- *   <li>Landscape: leave native top/bottom letterbox as-is.</li>
+ *   <li>Four-side letterbox: slot cover transform; if the view is smaller than the window on both
+ *       axes, min-scale until one axis touches (classifies as portrait or landscape).</li>
+ *   <li>Position optimize only: remaining portrait pillarbox → left-align, empty right;
+ *       landscape stays native.</li>
+ *   <li>Four-side-only: skip non-four-side videos entirely (leave native, no left-align).</li>
  * </ul>
  */
 final class DouyinVideoPositionHooks {
@@ -91,6 +93,7 @@ final class DouyinVideoPositionHooks {
                     TextureView texture = (TextureView) chain.getThisObject();
                     if (!armed() || !TEXTURES.contains(texture) || Boolean.TRUE.equals(APPLYING.get()))
                         return chain.proceed();
+                    if (fourSideMode() && !isFourSideCase(texture)) return chain.proceed();
                     Matrix cover = coverTransform(texture);
                     if (cover == null) return chain.proceed();
                     APPLYING.set(Boolean.TRUE);
@@ -170,13 +173,45 @@ final class DouyinVideoPositionHooks {
             }
         } catch (ReflectiveOperationException ignored) {
         }
-        Log.w(TAG, "position hooks installed enabled=" + ModuleSettings.douyinVideoPositionOptimizeEnabled);
+        Log.w(TAG, "position/four-side hooks installed pos="
+                + ModuleSettings.douyinVideoPositionOptimizeEnabled
+                + " fourSide=" + ModuleSettings.douyinVideoFourSideCropEnabled);
     }
 
     private static boolean armed() {
-        return ModuleSettings.douyinVideoPositionOptimizeEnabled
+        return (ModuleSettings.douyinVideoPositionOptimizeEnabled
+                || ModuleSettings.douyinVideoFourSideCropEnabled)
                 && !ModuleSettings.douyinVideoCropFillEnabled
                 && DouyinTargetPolicy.enabled();
+    }
+
+    private static boolean fourSideMode() {
+        return ModuleSettings.douyinVideoFourSideCropEnabled
+                && !ModuleSettings.douyinVideoPositionOptimizeEnabled
+                && !ModuleSettings.douyinVideoCropFillEnabled
+                && DouyinTargetPolicy.enabled();
+    }
+
+    /** Outer margins on both axes, or one outer margin plus inner letterbox (looks four-sided). */
+    private static boolean isFourSideCase(TextureView texture) {
+        int texW = texture.getWidth();
+        int texH = texture.getHeight();
+        if (texW < 2 || texH < 2) return false;
+        View root = texture.getRootView();
+        if (root == null || root.getWidth() < 2 || root.getHeight() < 2) return false;
+        boolean outerL = texW < root.getWidth() - 8;
+        boolean outerT = texH < root.getHeight() - 8;
+        if (outerL && outerT) return true;
+        return (outerL || outerT) && coverTransform(texture) != null;
+    }
+
+    private static boolean isFourSideCase(SurfaceView surface) {
+        int w = surface.getWidth();
+        int h = surface.getHeight();
+        if (w < 2 || h < 2) return false;
+        View root = surface.getRootView();
+        if (root == null || root.getWidth() < 2 || root.getHeight() < 2) return false;
+        return w < root.getWidth() - 8 && h < root.getHeight() - 8;
     }
 
     private static void trackPlayer(Object player, Method videoView, String why) {
@@ -287,21 +322,32 @@ final class DouyinVideoPositionHooks {
         int texH = texture.getHeight();
         if (texW < 2 || texH < 2) return;
 
-        // Step 1: fill slot when buffer is letterboxed inside the TextureView.
+        View root = texture.getRootView();
+        if (root == null || root.getWidth() < 2 || root.getHeight() < 2) return;
+        int winW = root.getWidth();
+        int winH = root.getHeight();
+
         Matrix cover = coverTransform(texture);
+        boolean fourSideOnly = fourSideMode();
+        if (fourSideOnly) {
+            boolean outerL = texW < winW - 8;
+            boolean outerT = texH < winH - 8;
+            boolean fourSide = (outerL && outerT) || ((outerL || outerT) && cover != null);
+            if (!fourSide) {
+                resetView(texture);
+                diag("4side " + why + " skip-native tex=" + texW + "x" + texH);
+                return;
+            }
+        }
+
+        // Step 1: fill slot when buffer is letterboxed inside the TextureView.
         boolean filledSlot = false;
         if (cover != null) {
             texture.setTransform(cover);
             filledSlot = true;
         }
 
-        View root = texture.getRootView();
-        if (root == null || root.getWidth() < 2 || root.getHeight() < 2) return;
-        int winW = root.getWidth();
-        int winH = root.getHeight();
-
-        // Step 2: view smaller than window on both axes → grow until one axis touches
-        // (turns four-side margins into portrait or landscape).
+        // Step 2: view smaller than window on both axes → grow until one axis touches.
         float grow = 1f;
         if (texW < winW - 8 && texH < winH - 8) {
             grow = Math.min(winW / (float) texW, winH / (float) texH);
@@ -318,8 +364,15 @@ final class DouyinVideoPositionHooks {
             if (texture.getScaleY() != 1f) texture.setScaleY(1f);
         }
 
+        if (fourSideOnly) {
+            clearTranslation(texture);
+            diag("4side " + why + " tex=" + texW + "x" + texH
+                    + " grow=" + grow + " filledSlot=" + filledSlot);
+            return;
+        }
+
         float visualW = texW * texture.getScaleX();
-        // Portrait: still narrower than window → left-align, empty right.
+        // Position mode: portrait still narrower → left-align, empty right.
         if (visualW < winW - 8) {
             leftAlign(texture);
             diag("pos " + why + " portrait-left tex=" + texW + "x" + texH
@@ -346,6 +399,13 @@ final class DouyinVideoPositionHooks {
         int winW = root.getWidth();
         int winH = root.getHeight();
 
+        boolean fourSideOnly = fourSideMode();
+        if (fourSideOnly && !isFourSideCase(surface)) {
+            resetView(surface);
+            diag("4side-sv " + why + " skip-native sv=" + w + "x" + h);
+            return;
+        }
+
         float grow = 1f;
         if (w < winW - 8 && h < winH - 8) {
             grow = Math.min(winW / (float) w, winH / (float) h);
@@ -360,6 +420,12 @@ final class DouyinVideoPositionHooks {
             PINNED_SCALE.remove(surface);
             if (surface.getScaleX() != 1f) surface.setScaleX(1f);
             if (surface.getScaleY() != 1f) surface.setScaleY(1f);
+        }
+
+        if (fourSideOnly) {
+            clearTranslation(surface);
+            diag("4side-sv " + why + " sv=" + w + "x" + h + " grow=" + grow);
+            return;
         }
 
         float visualW = w * surface.getScaleX();
